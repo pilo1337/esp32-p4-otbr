@@ -80,6 +80,8 @@ release's `versions.txt`.
 
 ### Fixed
 
+- A packet capture ends within about 16 s when its client vanishes without closing the connection, such as a phone that
+  left the Wi-Fi. On a quiet channel the board did not notice, and Thread stayed off until the capture's time was up.
 - The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
   address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
   filter is full, it falls back to receiving all multicast.
