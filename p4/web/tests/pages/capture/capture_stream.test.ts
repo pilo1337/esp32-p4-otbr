@@ -12,10 +12,11 @@ const [first, second, third] = records as [Uint8Array, Uint8Array, Uint8Array];
 let server: Server;
 let url: string;
 let answer: (response: ServerResponse) => void;
-let clientGone: Promise<void>;
+let clientGone: Promise<void> | undefined;
 
 beforeEach(async () => {
   answer = () => {};
+  clientGone = undefined;
   server = createServer((_, response) => {
     clientGone = new Promise((resolve) => response.on('close', resolve));
     answer(response);
@@ -32,13 +33,18 @@ afterEach(() => {
 /** Opens the capture and writes down what it reports. */
 function listen() {
   const told: unknown[] = [];
-  const opening = openCapture(url, {
-    start: (bytes) => told.push(['start', bytes]),
-    frames: (list) => told.push(...list.map((record) => ['frame', record])),
-    end: (how) => told.push(['end', how]),
-  });
+  const abort = new AbortController();
+  const opening = openCapture(
+    url,
+    {
+      start: (bytes) => told.push(['start', bytes]),
+      frames: (list) => told.push(...list.map((record) => ['frame', record])),
+      end: (how) => told.push(['end', how]),
+    },
+    abort.signal,
+  );
   const until = (count: number) => vi.waitFor(() => expect(told.length).toBe(count));
-  return { told, opening, until };
+  return { told, opening, until, close: () => abort.abort() };
 }
 
 describe('capture_stream', () => {
@@ -76,6 +82,17 @@ describe('capture_stream', () => {
           error: 'busy',
           detail: 'an update',
         });
+        expect(told).toEqual([]);
+      });
+    });
+
+    describe('On a page that gives up before the answer', () => {
+      it('closes the request', async () => {
+        const { told, opening, close } = listen();
+        await vi.waitFor(() => expect(clientGone).toBeDefined());
+        close();
+        expect(await opening).toMatchObject({ ok: false, status: 0 });
+        await clientGone;
         expect(told).toEqual([]);
       });
     });
@@ -141,10 +158,9 @@ describe('capture_stream', () => {
     describe('On a stream closed by the page', () => {
       it('aborts the request and reports nothing more', async () => {
         answer = (response) => response.write(join(header, first));
-        const { told, opening, until } = listen();
-        const capture = await opening;
+        const { told, until, close } = listen();
         await until(2);
-        if (capture.ok) capture.close();
+        close();
         await clientGone;
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(told).toHaveLength(2);

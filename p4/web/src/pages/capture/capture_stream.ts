@@ -7,8 +7,8 @@ import { PcapReader } from './pcap';
 const START_TIMEOUT_MS = 10_000;
 
 /**
- * Starts a capture. `start` gets the file header once, before any frame. `end` says whether the board ended it or the
- * connection broke; it is not called after `close()`.
+ * Starts a capture; aborting the signal closes it. `start` gets the file header once, before any frame. `end` says
+ * whether the board ended it or the connection broke; it is not called after an abort.
  */
 export async function openCapture(
   url: string,
@@ -17,8 +17,11 @@ export async function openCapture(
     frames(records: Uint8Array[]): void;
     end(how: 'ended' | 'lost'): void;
   },
-): Promise<{ ok: true; close(): void } | Extract<ApiResult<never>, { ok: false }>> {
+  signal: AbortSignal,
+): Promise<{ ok: true } | Extract<ApiResult<never>, { ok: false }>> {
+  // Its own abort closes the request after a broken stream.
   const abort = new AbortController();
+  signal.addEventListener('abort', () => abort.abort(), { once: true });
   const answer = await requestStream(url, { timeoutMs: START_TIMEOUT_MS, signal: abort.signal });
   if (!answer.ok) return answer;
 
@@ -56,5 +59,5 @@ export async function openCapture(
     abort.abort();
     on.end(how);
   });
-  return { ok: true, close: () => abort.abort() };
+  return { ok: true };
 }
