@@ -18,7 +18,12 @@ import { frames, number } from './texts';
 function AnalyzerStopped({ compact }: { compact: boolean }) {
   const { stopped, phase } = captureSession;
   const running = phase.value === 'capturing';
-  const silent = stopped.value?.cause === 'silent';
+  const byFilter = captureDecode.stoppedByFilter.value;
+  const why = byFilter
+    ? 'It stopped on the filter you typed.'
+    : stopped.value?.cause === 'silent'
+      ? 'It stopped answering.'
+      : 'It could not handle one of the frames.';
   return (
     <section class={styles.stopped} aria-label="Packet analyzer" data-analyzer>
       <div class={styles.stoppedHead}>
@@ -29,23 +34,26 @@ function AnalyzerStopped({ compact }: { compact: boolean }) {
       </div>
       {running ? (
         <p>
-          {silent ? 'It stopped answering.' : 'It could not handle one of the frames.'}{' '}
+          {why}{' '}
           <strong>The capture is still running, and this page keeps the frames it receives.</strong>
         </p>
       ) : (
         <p>
-          It could not go on decoding. The capture has ended, and this page still has its frames.
+          {byFilter ? why : 'It could not go on decoding.'} The capture has ended, and this page
+          still has its frames.
         </p>
       )}
       <p>
-        Restarting takes a few seconds and decodes everything again. If it stops again, save the
-        frames and open them in Wireshark.
+        {byFilter
+          ? 'Restarting takes a few seconds, and leaves that filter out.'
+          : 'Restarting takes a few seconds and decodes everything again. If it stops again, restart it once more: it then looks for the frames it cannot handle and leaves them out. If that does not help, save the frames and open them in Wireshark.'}
       </p>
       <div class={styles.buttons}>
         <Button variant="primary" onClick={() => void restartAnalyzer()}>
           Restart analyzer
         </Button>
         {running && <Button onClick={savePcap}>Save .pcap</Button>}
+        <Button onClick={openKeys}>Keys</Button>
       </div>
       <details class={styles.details}>
         <summary>Details</summary>
@@ -93,7 +101,9 @@ function Notes({ again, compact }: { again: boolean; compact: boolean }) {
       )}
       {!stopped && withheld > 0 && (
         <p class={styles.info}>
-          {`${frames(withheld)} stopped the analyzer and ${withheld === 1 ? 'is' : 'are'} not decoded. "Save .pcap" has ${withheld === 1 ? 'it' : 'them'}.`}
+          {withheld === 1
+            ? '1 frame is not decoded, because it stopped the analyzer. "Save .pcap" has it.'
+            : `${frames(withheld)} are not decoded, because one or more of them stopped the analyzer. "Save .pcap" has them.`}
         </p>
       )}
       {!stopped && !(compact && running) && notDecrypted > 0 && (

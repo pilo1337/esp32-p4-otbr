@@ -244,7 +244,7 @@ describe('live_view', () => {
         await live.crash();
         await click('Restart analyzer');
         expect(
-          seen('1 frame stopped the analyzer and is not decoded. "Save .pcap" has it.'),
+          seen('1 frame is not decoded, because it stopped the analyzer. "Save .pcap" has it.'),
         ).toBeTruthy();
       });
     });
@@ -276,7 +276,7 @@ describe('live_view', () => {
       it('offers no filters, which nobody could apply', () => {
         expect(screen.queryByLabelText('Filter')).toBeNull();
         noButton('Hide acks');
-        unseen(/are not decoded\. "Save/);
+        unseen(/are not decoded, because/);
       });
 
       it('offers "Restart analyzer" and "Save .pcap", and keeps the focus', async () => {
@@ -300,6 +300,49 @@ describe('live_view', () => {
         expect(document.activeElement).toBe(
           screen.getByRole('heading', { name: 'The packet analyzer stopped' }),
         );
+      });
+    });
+
+    describe('Analyzer stopped on the typed filter', () => {
+      beforeEach(async () => {
+        await live.begin();
+        await live.arrive(3);
+        live.analyzer.stopsAt = (request) => (request.startsWith('check') ? 'crash' : undefined);
+        const field = screen.getByLabelText('Filter');
+        fireEvent.input(field, { target: { value: 'every 2' } });
+        fireEvent.blur(field);
+        await live.pass();
+      });
+
+      it('says so, and that a restart goes without it', () => {
+        expect(seen(/It stopped on the filter you typed\./)).toBeTruthy();
+        expect(seen(/Restarting takes a few seconds, and leaves that filter out\./)).toBeTruthy();
+        unseen(/one of the frames/);
+      });
+
+      it('keeps its text after the restart, with the reason why it is not applied', async () => {
+        await click('Restart analyzer');
+        await live.pass(1000);
+        expect(screen.getByLabelText<HTMLInputElement>('Filter').value).toBe('every 2');
+        expect(
+          screen.getAllByText(
+            'The packet analyzer stopped on this filter, so it is not applied.',
+          )[0],
+        ).toBeTruthy();
+        unseen(/Not a valid filter/);
+      });
+    });
+
+    describe('Analyzer stopped, and a key is to blame', () => {
+      it('opens the keys, and stays stopped until it is restarted', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.crash();
+        await click('Keys');
+        expect(screen.getByRole('dialog', { name: 'Keys' })).toBeTruthy();
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+        await live.pass();
+        expect(screen.getByRole('heading', { name: 'The packet analyzer stopped' })).toBeTruthy();
       });
     });
 

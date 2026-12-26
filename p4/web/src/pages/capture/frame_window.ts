@@ -114,15 +114,16 @@ export class FrameWindow {
     return true;
   }
 
-  /** Takes the bytes of all records after the first `from` of the analyzer's file from it. Gives how many. */
-  withhold(from: number): number {
-    const failed = [...this.teachers, ...this.frames].slice(from).filter((f) => !f.withheld);
+  /** Takes the bytes of the records after the first `from`, up to `to`, from the analyzer's file. Gives how many. */
+  withhold(from: number, to?: number): number {
+    const failed = [...this.teachers, ...this.frames].slice(from, to).filter((f) => !f.withheld);
     for (const frame of failed) frame.withheld = true;
     return failed.length;
   }
 
-  analyzerFile(): Uint8Array {
-    return join([this.header, ...[...this.teachers, ...this.frames].map(forAnalyzer)]);
+  /** With only the first `to` records, when given. */
+  analyzerFile(to?: number): Uint8Array {
+    return join([this.header, this.recordsAfter(0, to)]);
   }
 
   /** What "Save .pcap" gives: the same frames, all with their bytes. */
@@ -130,11 +131,9 @@ export class FrameWindow {
     return join([this.header, ...[...this.teachers, ...this.frames].map((f) => f.record)]);
   }
 
-  /** The records after the first `count` of the analyzer's file. */
-  recordsAfter(count: number): Uint8Array {
-    const hidden = this.teachers.slice(count);
-    const frames = this.frames.slice(Math.max(0, count - this.teachers.length));
-    return join([...hidden, ...frames].map(forAnalyzer));
+  /** The records after the first `count` of the analyzer's file, up to `to`. */
+  recordsAfter(count: number, to?: number): Uint8Array {
+    return join([...this.teachers, ...this.frames].slice(count, to).map(forAnalyzer));
   }
 
   captureNumber(analyzerNumber: number): number {

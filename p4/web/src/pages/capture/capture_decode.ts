@@ -61,13 +61,20 @@ export const captureDecode = {
   following: signal(true),
   /** A restarted analyzer has not yet decoded the frames that were decoded before. */
   reopening: signal(false),
+  /** The analyzer stopped on the typed filter. The next one starts without it. */
+  stoppedByFilter: signal(false),
 };
 const { counts, rows, selected, filterText, filterProblem, quick, following } = captureDecode;
 
 const MIN_PERIOD_MS = 1000;
 /** An opening may take this part of the time: the analyzer is free for the person in between. */
 const DUTY = 4;
+/** The longest rest between two openings: the clock also runs while a phone sleeps during one. */
+const MAX_REST_MS = 15_000;
 const FIRST_ROWS = 40;
+/** In how many portions the frames are opened when one of them, nobody knows which, stops the analyzer. */
+const PORTIONS = 16;
+export const FILTER_STOPPED = 'The packet analyzer stopped on this filter, so it is not applied.';
 
 /** The analyzer or the capture was replaced while a request ran: its answer is about something else. */
 class Superseded extends Error {}
@@ -83,10 +90,17 @@ let loaded = false;
 let decodedUpTo = 0;
 /** Monotonic ms. */
 let nextOpeningAt = 0;
+/** An analyzer stopped while it opened all frames: the next one opens them in portions. */
+let suspicious = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** The filters the rows shown were made with. */
 let applied: { typed: string; quick: ReadonlySet<QuickFilter> };
+/** The last typed filter that worked, and the one that worked with this analyzer. */
+let worked = '';
+let workedHere: string | null = null;
+/** The typed filter the analyzer stopped on: only a person asks for it again. */
+let refused: string | null = null;
 /** The rows the list wants, in the numbering of the rows shown. `asked` goes up with every wish. */
 let wanted = { from: 0, count: FIRST_ROWS, asked: 0 };
 /** How far that numbering is behind: rows that left since. */
@@ -115,6 +129,39 @@ async function ask<T>(a: Analyzer, w: FrameWindow | null, answer: Promise<T>): P
   const value = await answer;
   if (analyzer !== a || window !== w) throw new Superseded();
   return value;
+}
+
+/** Whether the analyzer stopped by itself. */
+const isFailure = (e: unknown) => e instanceof AnalyzerStopped && e.cause !== 'closed';
+
+/** Goes back to the last filter that worked. */
+function refuse(typed: string): void {
+  refused = typed;
+  if (applied.typed === typed) applied = { ...applied, typed: worked === typed ? '' : worked };
+  if (filterText.peek().trim() === typed) filterProblem.value = FILTER_STOPPED;
+  captureDecode.stoppedByFilter.value = true;
+  rowsWait = true;
+}
+
+/** Asks for rows the filters let through. A typed filter that is new to this analyzer is to blame when it stops. */
+async function matching(
+  a: Analyzer,
+  w: FrameWindow,
+  from: number | 'end',
+  count: number,
+  more = '',
+): Promise<Awaited<ReturnType<Analyzer['rows']>>> {
+  const { typed } = applied;
+  const filter = appliedFilter(w);
+  try {
+    const answer = await ask(a, w, a.rows(more ? and(filter, more) : filter, from, count));
+    worked = typed;
+    workedHere = typed;
+    return answer;
+  } catch (e) {
+    if (isFailure(e) && typed && typed !== workedHere) refuse(typed);
+    throw e;
+  }
 }
 
 function updateCounts(more: { matched?: number; notDecrypted?: number } = {}): void {
@@ -206,10 +253,21 @@ function work(): void {
   void runJobs(analyzer);
 }
 
+async function problemOf(a: Analyzer, typed: string): Promise<string | null> {
+  if (!typed) return null;
+  if (typed === refused) return FILTER_STOPPED;
+  try {
+    return await ask(a, window, a.checkFilter(typed));
+  } catch (e) {
+    if (isFailure(e)) refuse(typed);
+    throw e;
+  }
+}
+
 const applyFilter: Job = async (a) => {
   filterWaits = false;
   const typed = filterText.peek().trim();
-  const problem = typed ? await ask(a, window, a.checkFilter(typed)) : null;
+  const problem = await problemOf(a, typed);
   // Typed on meanwhile: the next job is about that.
   if (filterText.peek().trim() !== typed) return;
   filterProblem.value = problem;
@@ -224,30 +282,55 @@ function holdRows(): void {
   anchor ??= rows.peek().items[0]?.number ?? null;
 }
 
+/** A new analyzer's first opening after one that failed at it: finds the frames that did it. */
+async function openInPortions(a: Analyzer, w: FrameWindow): Promise<void> {
+  const all = w.teaching + w.held;
+  const size = Math.ceil(all / PORTIONS);
+  for (let from = 0; from < all; from += size) {
+    const to = Math.min(all, from + size);
+    try {
+      if (from === 0) await ask(a, w, a.replace(w.analyzerFile(to)));
+      else await ask(a, w, a.append(w.recordsAfter(from, to)));
+      await ask(a, w, a.rows(`frame.number > ${from}`, 0, size));
+    } catch (e) {
+      if (isFailure(e)) w.withhold(from, to);
+      throw e;
+    }
+  }
+}
+
 async function open(a: Analyzer, w: FrameWindow): Promise<void> {
   const began = monotonicMs();
   const good = decodedRecords(w);
+  const first = !loaded;
   try {
     const upTo = w.received;
     if (loaded) await ask(a, w, a.append(w.recordsAfter(good)));
+    else if (suspicious) await openInPortions(a, w);
     else await ask(a, w, a.replace(w.analyzerFile()));
     const next = w.needsTrim ? await trim(a, w) : upTo;
     loaded = true;
     const filter = composeFilter('', new Set(['not_decrypted']), w.teaching);
     const { matched } = await ask(a, w, a.rows(filter, 0, 0));
     await askRows(a, w, { notDecrypted: matched, decoded: next });
+    suspicious = false;
   } catch (e) {
-    if (e instanceof AnalyzerStopped && e.cause !== 'closed' && window === w)
-      w.withhold(decodedRecords(w));
+    if (isFailure(e) && window === w && !captureDecode.stoppedByFilter.peek()) {
+      // With other keys, frames that were fine before can stop it.
+      if (first) suspicious = true;
+      else w.withhold(decodedRecords(w));
+    }
     throw e;
   }
-  nextOpeningAt = began + Math.max(MIN_PERIOD_MS, DUTY * (monotonicMs() - began));
+  const now = monotonicMs();
+  const rest = Math.min(MAX_REST_MS, (DUTY - 1) * (now - began));
+  nextOpeningAt = Math.max(began + MIN_PERIOD_MS, now + rest);
 }
 
 /** Lets the oldest frames leave. Gives the capture's number of the last frame in the analyzer's new file. */
 async function trim(a: Analyzer, w: FrameWindow): Promise<number> {
   const last = w.leavingUpTo;
-  const leaving = await ask(a, w, a.rows(and(appliedFilter(w), `frame.number <= ${last}`), 0, 0));
+  const leaving = await matching(a, w, 0, 0, `frame.number <= ${last}`);
   const origins = await ask(a, w, a.origins(last));
   w.trim(last, origins);
   shift -= leaving.matched;
@@ -275,7 +358,6 @@ async function askRows(
   w: FrameWindow,
   opening: { notDecrypted?: number; decoded?: number } = {},
 ): Promise<void> {
-  const filter = appliedFilter(w);
   const { asked, count } = wanted;
   const follow = following.peek();
   if (anchor !== null) {
@@ -283,14 +365,14 @@ async function askRows(
     const before =
       number === null || follow
         ? 0
-        : (await ask(a, w, a.rows(and(filter, `frame.number < ${number}`), 0, 0))).matched;
+        : (await matching(a, w, 0, 0, `frame.number < ${number}`)).matched;
     shift = before - rows.peek().from;
     anchor = null;
   }
   const from = follow ? 'end' : Math.max(0, wanted.from + shift);
-  let answer = await ask(a, w, a.rows(filter, from, count));
+  let answer = await matching(a, w, from, count);
   if (answer.rows.length === 0 && answer.matched > 0 && count > 0)
-    answer = await ask(a, w, a.rows(filter, 'end', count));
+    answer = await matching(a, w, 'end', count);
 
   batch(() => {
     if (opening.decoded !== undefined) {
@@ -326,8 +408,7 @@ async function locate(a: Analyzer, w: FrameWindow, captureNumber: number): Promi
   if (shown >= 0) {
     found = { before: from + shown, matches: true };
   } else if (number !== null) {
-    const filter = and(appliedFilter(w), `frame.number <= ${number}`);
-    const answer = await ask(a, w, a.rows(filter, 'end', 1));
+    const answer = await matching(a, w, 'end', 1, `frame.number <= ${number}`);
     const matches = answer.rows[0]?.number === number;
     found = { before: answer.matched - (matches ? 1 : 0), matches };
   }
@@ -349,7 +430,7 @@ async function step(a: Analyzer, w: FrameWindow, captureNumber: number): Promise
     end === 'first' ? 0 : end === 'last' ? last : by > 0 ? Math.floor(at) : Math.ceil(at);
   const index = Math.max(0, Math.min(last, start + by));
   if (last < 0 || (end ? index === at : by > 0 ? index <= at : index >= at)) return;
-  const answer = await ask(a, w, a.rows(appliedFilter(w), index, 1));
+  const answer = await matching(a, w, index, 1);
   const row = answer.rows[0];
   // Another frame was selected meanwhile.
   if (!row || selected.peek()?.number !== captureNumber) return;
@@ -373,7 +454,7 @@ async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Pr
     const now = selected.peek();
     if (now && still()) selected.value = { ...now, view: frameView(detail, w) };
   } catch (e) {
-    if (e instanceof AnalyzerStopped && e.cause !== 'closed') {
+    if (isFailure(e)) {
       failed.add(captureNumber);
       const now = selected.peek();
       if (now && still()) selected.value = { ...now, failed: true };
@@ -387,6 +468,7 @@ async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Pr
 /** Applies this display filter, when Wireshark accepts it. */
 export function setFilter(text: string): void {
   filterText.value = text;
+  refused = null;
   filterWaits = true;
   work();
 }
@@ -486,6 +568,8 @@ function analyzerChanged(next: Analyzer | null): void {
   nextOpeningAt = 0;
   captureDecode.reopening.value = decodedUpTo > 0;
   if (!next) return;
+  captureDecode.stoppedByFilter.value = false;
+  workedHere = null;
   // With other keys other frames can match, and the selected one can hold more.
   holdRows();
   place = null;
@@ -497,6 +581,7 @@ function captureChanged(): void {
   window = currentCapture()?.window ?? null;
   clearTimeout(timer);
   loaded = false;
+  suspicious = false;
   decodedUpTo = 0;
   nextOpeningAt = 0;
   wanted = { from: 0, count: wanted.count, asked: wanted.asked + 1 };
@@ -527,6 +612,10 @@ export function resetDecode(): void {
   filterWaits = false;
   filterText.value = '';
   filterProblem.value = null;
+  captureDecode.stoppedByFilter.value = false;
+  worked = '';
+  workedHere = null;
+  refused = null;
   quick.value = DEFAULT_QUICK;
   applied = { typed: '', quick: DEFAULT_QUICK };
   onFrames(framesArrived);

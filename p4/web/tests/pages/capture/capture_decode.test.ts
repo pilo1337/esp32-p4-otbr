@@ -3,6 +3,7 @@ import type { Analyzer, AnalyzerStopped } from '../../../src/pages/capture/analy
 import {
   clearFilters,
   captureDecode as decode,
+  FILTER_STOPPED,
   resetDecode,
   selectFrame,
   selectNeighbour,
@@ -183,6 +184,23 @@ describe('capture_decode', () => {
         await opened();
         await opened();
         expect(asked('append')).toEqual(['append 5']);
+      });
+    });
+
+    describe('Stood still for minutes during an opening', () => {
+      it('goes on after 15 s at most', async () => {
+        arrive(1);
+        await pass(0);
+        analyzer.takes.append = 300_000;
+        arrive(1);
+        await opened();
+        await pass(300_000);
+        analyzer.takes.append = 0;
+        arrive(5);
+        await pass(14_000);
+        expect(asked('append')).toEqual(['append 1']);
+        await pass(1100);
+        expect(asked('append')).toEqual(['append 1', 'append 5']);
       });
     });
 
@@ -573,6 +591,132 @@ describe('capture_decode', () => {
         await pass(0);
         expect(shown()).toEqual([1, 2, 3]);
         expect(decode.counts.value.withheld).toBe(0);
+      });
+
+      const crashOnEverySecond = (a: FakeAnalyzer) => {
+        const { rows } = a;
+        a.rows = (filter, from, count) => {
+          if (filter.includes('every 2')) a.stopsAt = () => 'crash';
+          return rows(filter, from, count);
+        };
+      };
+
+      it('goes back to the last filter that worked, says why, and leaves no frame out', async () => {
+        arrive(9);
+        setFilter('every 3');
+        await pass(0);
+        crashOnEverySecond(analyzer);
+        setFilter('every 2');
+        await pass(0);
+        expect(session.stops).toEqual(['crash']);
+        expect(decode.stoppedByFilter.value).toBe(true);
+        arrive(3);
+        restart();
+        crashOnEverySecond(analyzer);
+        await opened();
+        expect(session.stops).toEqual(['crash']);
+        expect(shown()).toEqual([3, 6, 9, 12]);
+        expect(decode.counts.value.withheld).toBe(0);
+        expect(decode.filterText.value).toBe('every 2');
+        expect(decode.filterProblem.value).toBe(FILTER_STOPPED);
+        expect(decode.stoppedByFilter.value).toBe(false);
+      });
+
+      it('does not ask for it again when a quick filter changes', async () => {
+        arrive(4);
+        await pass(0);
+        crashOnEverySecond(analyzer);
+        setFilter('every 2');
+        await pass(0);
+        restart();
+        crashOnEverySecond(analyzer);
+        toggleQuick('hide_acks');
+        await opened();
+        expect(session.stops).toEqual(['crash']);
+        expect(shown()).toEqual([1, 2, 3, 4]);
+      });
+
+      it('blames it also when an opening asks for the rows first', async () => {
+        arrive(2);
+        await pass(0);
+        analyzer.takes.check = 1000;
+        crashOnEverySecond(analyzer);
+        setFilter('every 2');
+        arrive(2);
+        await opened();
+        expect(session.stops).toEqual(['crash']);
+        restart();
+        await opened();
+        expect(analyzer.ids()).toEqual([1, 2, 3, 4]);
+      });
+
+      it('refuses one that stops it while it is checked', async () => {
+        arrive(2);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request.startsWith('check') ? 'crash' : undefined);
+        setFilter('every 2');
+        await pass(0);
+        restart();
+        await opened();
+        expect(shown()).toEqual([1, 2]);
+        expect(decode.filterProblem.value).toBe(FILTER_STOPPED);
+      });
+    });
+
+    describe('Crashed on frames that were decoded before, as with a new key', () => {
+      /** Restarts until the analyzer goes on. Gives how often it was restarted. */
+      const restarts = async (poison: number[]) => {
+        for (let count = 1; count <= 10; count++) {
+          restart({ poison });
+          await opened();
+          if (session.running) return count;
+        }
+        throw new Error('it stops at every restart');
+      };
+
+      it('finds them in portions and leaves out only the portion they are in', async () => {
+        begin({ keep: 1000, trimAt: 1500, stoppedMax: 2000 });
+        arrive(160);
+        await pass(0);
+        expect(await restarts([45])).toBe(3);
+        expect(decode.counts.value).toMatchObject({ withheld: 10, undecoded: 0, matched: 160 });
+        expect(analyzer.ids().filter((id) => id !== 0)).toEqual([
+          ...range(1, 40),
+          ...range(51, 160),
+        ]);
+        expect(decode.reopening.value).toBe(false);
+      });
+
+      it('finds several, one more restart for each', async () => {
+        begin({ keep: 1000, trimAt: 1500, stoppedMax: 2000 });
+        arrive(160);
+        await pass(0);
+        expect(await restarts([5, 155])).toBe(4);
+        expect(decode.counts.value.withheld).toBe(20);
+      });
+
+      it('keeps the rows in place, and goes on with new frames', async () => {
+        begin({ keep: 1000, trimAt: 1500, stoppedMax: 2000 });
+        arrive(160);
+        setFollowing(false);
+        showRows(99, 3);
+        await pass(0);
+        await restarts([5]);
+        expect(shown()).toEqual([100, 101, 102]);
+        arrive(1);
+        await opened();
+        expect(asked('append').at(-1)).toBe('append 1');
+        expect(decode.counts.value.undecoded).toBe(0);
+      });
+
+      it('finds one among the teaching frames', async () => {
+        analyzer.teachers = [2];
+        arrive(15);
+        await pass(0);
+        expect(decode.counts.value.gone).toBe(5);
+        await restarts([2]);
+        expect(decode.counts.value.undecoded).toBe(0);
+        expect(analyzer.ids()).not.toContain(2);
       });
     });
   });

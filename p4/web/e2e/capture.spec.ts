@@ -210,7 +210,9 @@ test.describe('capture', () => {
       server.feed(records('thread', 20));
       await button(page, 'Restart analyzer').click();
       await expect(title(page, 'Live')).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByText(/stopped the analyzer and are not decoded/)).toBeVisible();
+      await expect(
+        page.getByText(/are not decoded, because one or more of them stopped the analyzer/),
+      ).toBeVisible();
       await expect(row(page, 48 + 15 + 47)).toContainText('CoAP', { timeout: 20_000 });
       expect(server.active()).toBe(true);
     });

@@ -65,6 +65,8 @@ const CLOSED_HERE =
   'The board did not answer, so this page closed the capture itself. The board ends it when it notices.';
 /** How long a stream may stay open after the board said that no capture runs. */
 const STREAM_END_MS = 3000;
+/** How long a stream must be silent before a board that does not answer counts as gone. */
+const SILENT_MS = 10_000;
 const OVERTIME_MS = 15_000;
 const REVOKE_MS = 30_000;
 
@@ -261,7 +263,13 @@ export function removeNetworkKey(id: string): void {
 
 type Capture = { window: FrameWindow };
 /** One request to the board, from its start to its end. */
-type Run = { abort: AbortController; stopping: boolean; unwatch: () => void };
+type Run = {
+  abort: AbortController;
+  stopping: boolean;
+  unwatch: () => void;
+  /** When frames arrived last. Monotonic ms. */
+  heardAt: number;
+};
 
 let held: Capture | null = null;
 let run: Run | null = null;
@@ -306,7 +314,12 @@ export async function startCapture(channel: string, duration: number): Promise<v
     showProblem(BAD_CHANNEL);
     return;
   }
-  const mine: Run = { abort: new AbortController(), stopping: false, unwatch: () => {} };
+  const mine: Run = {
+    abort: new AbortController(),
+    stopping: false,
+    unwatch: () => {},
+    heardAt: 0,
+  };
   run = mine;
   session.channel.value = channel;
   session.duration.value = duration;
@@ -345,6 +358,7 @@ export async function startCapture(channel: string, duration: number): Promise<v
         hooks.capture();
       },
       frames(records) {
+        mine.heardAt = monotonicMs();
         if (!held) return;
         held.window.add(records);
         if (!running) held.window.trimStopped();
@@ -365,6 +379,7 @@ export async function startCapture(channel: string, duration: number): Promise<v
     showProblem(errorMessage(answer));
     return;
   }
+  mine.heardAt = Math.max(mine.heardAt, monotonicMs());
   session.startedAt.value = monotonicMs();
   session.phase.value = 'capturing';
   session.line.value = null;
@@ -382,7 +397,20 @@ function readDrops(active: boolean): void {
 /** A connection that dies silently looks like a quiet channel, so the board's status is watched too. */
 function watch(mine: Run): void {
   let asked = false;
-  let streamTimer: ReturnType<typeof setTimeout> | undefined;
+  type Reason = 'connection' | 'radio_fault';
+  /** Ends the run once no frame has arrived for `ms` from `since` on. Gives what calls it off. */
+  const endWhenSilent = (ms: number, since: number, reason: Reason): (() => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      const left = Math.max(since, mine.heardAt) + ms - monotonicMs();
+      if (left > 0) timer = setTimeout(look, left);
+      else void finish(mine, reason);
+    };
+    look();
+    return () => clearTimeout(timer);
+  };
+  let keepStream = () => {};
+  let keepBoard: (() => void) | null = null;
   /** A status said that no capture runs: true only when one asked for now says so too. */
   const check = async () => {
     const read = await refreshStatus();
@@ -392,10 +420,15 @@ function watch(mine: Run): void {
       return;
     }
     const reason = sniffer.ended_by_fault ? 'radio_fault' : 'connection';
-    streamTimer = setTimeout(() => void finish(mine, reason), STREAM_END_MS);
+    keepStream = endWhenSilent(STREAM_END_MS, monotonicMs(), reason);
   };
   const stopEffect = effect(() => {
-    if (!reachable.value) void finish(mine, 'connection');
+    if (reachable.value) {
+      keepBoard?.();
+      keepBoard = null;
+    } else {
+      keepBoard ??= endWhenSilent(SILENT_MS, mine.heardAt, 'connection');
+    }
     if (status.value) readDrops(true);
     if (status.value?.sniffer?.active === false && !asked) {
       asked = true;
@@ -408,7 +441,8 @@ function watch(mine: Run): void {
   );
   mine.unwatch = () => {
     stopEffect();
-    clearTimeout(streamTimer);
+    keepStream();
+    keepBoard?.();
     clearTimeout(overtime);
   };
 }

@@ -31,7 +31,8 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 - **Dropped** counts frames lost because the computer read too slowly.
 
 Keep the page open: closing or reloading it ends the capture and discards its frames. On a phone keep the screen on too.
-If the computer or phone disappears from the network, the board ends the capture within about 16 seconds.
+If the computer or phone disappears from the network, the board ends the capture by itself. On a quiet channel that
+takes about 16 seconds, on a busy one somewhat longer.
 
 On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap and Keys:
 
@@ -73,8 +74,10 @@ is quick.
   board and from the internet.
 - **Without internet access** the page says that the analyzer could not be loaded. Everything else keeps working, and
   you can still capture into a file.
-- **If it stops** during a capture, the capture goes on. **Restart analyzer** decodes the frames again. Frames that may
-  have made it stop are left out of the list, but **Save .pcap** still has them.
+- **If it stops** during a capture, the capture goes on. **Restart analyzer** decodes the frames again. If it stops
+  again, restart it once more: it then looks for the frames it cannot handle. The list shows those as "Left out of
+  decoding", together with a few next to them, and **Save .pcap** still has them all. A filter that made it stop is
+  switched off.
 
 ## Into a file
 

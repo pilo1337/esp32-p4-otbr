@@ -79,6 +79,8 @@ export type FakeAnalyzer = Analyzer & {
   takes: Record<string, number>;
   /** Gives the reason why the analyzer stops at this request, or nothing. */
   stopsAt: (request: string) => 'crash' | 'silent' | undefined;
+  /** The ids of records it stops at when it opens a file that has them. */
+  poison: number[];
   /** The ids of the records in its file. */
   ids(): number[];
   /** The ids of the records others need. */
@@ -107,7 +109,12 @@ export function fakeAnalyzer(): FakeAnalyzer {
       ended = new AnalyzerStopped(cause, 'boom');
       throw ended;
     }
-    return answer();
+    const value = answer();
+    if (file.some((frame) => fake.poison.includes(frame.id))) {
+      ended = new AnalyzerStopped('crash', 'boom');
+      throw ended;
+    }
+    return value;
   }
   const add = (bytes: Uint8Array) => {
     for (const frame of framesIn(bytes)) file.push({ number: file.length + 1, ...frame });
@@ -128,6 +135,7 @@ export function fakeAnalyzer(): FakeAnalyzer {
     takes: {},
     stopsAt: () => undefined,
     teachers: [],
+    poison: [],
     ids: () => file.map((f) => f.id),
     replace: (bytes) =>
       ask(`replace ${framesIn(bytes.subarray(24)).length}`, () => {

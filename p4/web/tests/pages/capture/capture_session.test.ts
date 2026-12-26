@@ -525,12 +525,36 @@ describe('capture_session', () => {
     describe('On a board that stops answering', () => {
       it('ends as "connection" and closes the request', async () => {
         const stream = await capture();
+        await vi.advanceTimersByTimeAsync(10_000);
         reachable.value = false;
         await settle();
         expect(session.phase.value).toBe('ended');
         expect(session.end.value).toBe('connection');
         expect(stream.signal.aborted).toBe(true);
         expect(currentCapture()?.window.held).toBe(3);
+      });
+
+      it('goes on while frames arrive, until none came for 10 s', async () => {
+        const stream = await capture();
+        reachable.value = false;
+        for (let i = 0; i < 6; i++) {
+          await vi.advanceTimersByTimeAsync(4000);
+          stream.on.frames([frame(1)]);
+        }
+        expect(session.phase.value).toBe('capturing');
+        await vi.advanceTimersByTimeAsync(9900);
+        expect(session.phase.value).toBe('capturing');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(session.end.value).toBe('connection');
+      });
+
+      it('goes on when it answers again', async () => {
+        await capture();
+        reachable.value = false;
+        await vi.advanceTimersByTimeAsync(5000);
+        reachable.value = true;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(session.phase.value).toBe('capturing');
       });
     });
 
@@ -547,6 +571,20 @@ describe('capture_session', () => {
         await vi.advanceTimersByTimeAsync(200);
         expect(session.end.value).toBe(reason);
         expect(stream.signal.aborted).toBe(true);
+      });
+
+      it('takes what still arrives, until nothing came for 3 s', async () => {
+        const stream = await capture();
+        board.status = () => json(idle());
+        status.value = idle();
+        for (let i = 0; i < 5; i++) {
+          await vi.advanceTimersByTimeAsync(2000);
+          stream.on.frames([frame(1)]);
+        }
+        expect(session.phase.value).toBe('capturing');
+        await vi.advanceTimersByTimeAsync(3100);
+        expect(session.end.value).toBe('connection');
+        expect(currentCapture()?.window.held).toBe(8);
       });
 
       it('goes on when a status asked for after the start says that it runs', async () => {

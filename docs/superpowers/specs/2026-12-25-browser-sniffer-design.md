@@ -179,6 +179,13 @@ with the failed opening, and the page says how many. They keep their numbers, an
 (tested: with these records emptied, the file opens and later frames decode). If the fields of one frame were the cause,
 that frame is not asked for again by itself.
 
+**Frames that were fine before can be the cause too**, because another key makes other bytes readable. When a new
+analyzer stops while it opens all frames, the next one opens them in 16 portions and leaves out the portion it stops
+on. Each further portion with such a frame takes one more restart.
+
+**A typed filter can be the cause.** The next analyzer then starts with the last filter that worked, no frame is left
+out, and the text stays in the box with the reason. **Keys** can be opened while the analyzer is stopped.
+
 ### 5.7 Leaving the page
 
 - During a capture, any way out asks first: "Stop the capture?", Stay or Leave and discard. This covers links in the UI,
@@ -213,8 +220,10 @@ panel with **Stop capture**, and no frames.
 | Frames dropped | 12 frames were dropped, so the list has gaps. |
 | Analyzer stopped, after the end | It could not go on decoding. The capture has ended, and this page still has its frames. |
 | It gave no answer | It stopped answering. (in place of "It could not handle one of the frames") |
-| Stopped, everywhere | If it stops again, save the frames and open them in Wireshark. |
-| Frames left out | 13 frames stopped the analyzer and are left out of the list. "Save .pcap" has them. |
+| Stopped, everywhere | If it stops again, restart it once more: it then looks for the frames it cannot handle and leaves them out. If that does not help, save the frames and open them in Wireshark. |
+| Stopped on the typed filter | It stopped on the filter you typed. … Restarting takes a few seconds, and leaves that filter out. |
+| That filter, after the restart | The packet analyzer stopped on this filter, so it is not applied. |
+| Frames left out | 13 frames are not decoded, because one or more of them stopped the analyzer. "Save .pcap" has them. |
 | Fields of one frame | This frame could not be decoded. |
 | Stop, no answer | The board did not answer, so this page closed the capture itself. The board ends it when it notices. |
 | Ended by a radio fault | Thread cannot run until the radio works again. See the status above. |
@@ -296,7 +305,8 @@ Further rules:
 
 ```
 when frames arrived since the last opening, and no opening is running:
-    wait until max(1 s, 4 x the time the last opening and its questions took) has passed since it began
+    wait until max(1 s, 4 x the time the last opening and its questions took) has passed since it began,
+        but at most 15 s after it ended (a phone may have slept during it)
     send the whole frames that are new; open; ask for the matching count and the visible rows
 ```
 
@@ -305,8 +315,9 @@ its frame numbers when it starts and translates its answer before the next one s
 hit another frame.
 
 **A connection that dies silently** looks to the browser like a quiet channel. So the page also watches the board's
-status, which it reads every 5 s anyway. It ends the capture as "connection lost" when the board stops answering, when
-the board says that no capture runs while the stream stays open, or when the length has passed by 15 s.
+status, which it reads every 5 s anyway. It ends the capture as "connection lost" when the board stops answering
+and no frame has arrived for 10 s, when the board says that no capture runs and nothing has arrived for 3 s although
+the stream stays open, or when the length has passed by 15 s.
 
 This keeps the analyzer idle most of the time also on slow devices. On the test computer it means once a second at
 first, and every few seconds with a full window.

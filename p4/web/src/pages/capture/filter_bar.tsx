@@ -1,6 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Button } from '../../ui/button';
-import { captureDecode, setFilter, setFollowing, toggleQuick } from './capture_decode';
+import {
+  captureDecode,
+  FILTER_STOPPED,
+  setFilter,
+  setFollowing,
+  toggleQuick,
+} from './capture_decode';
 import { captureSession } from './capture_session';
 import styles from './filter_bar.module.css';
 import { QUICK_FILTERS } from './filters';
@@ -32,7 +38,10 @@ function FilterField({ hint }: { hint: string }) {
     apply(text);
     setAnnounced(true);
   };
-  const message = problem === null ? '' : `Not a valid filter: ${problem}`;
+  const message =
+    problem === null || problem === FILTER_STOPPED
+      ? (problem ?? '')
+      : `Not a valid filter: ${problem}`;
 
   return (
     <form
