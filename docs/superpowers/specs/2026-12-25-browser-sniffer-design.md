@@ -129,7 +129,7 @@ The error takes the place of the load button. The form, the keys and the rest of
   tab, in its order: Raw, then for example Decrypted, Decompressed and Reassembled. The sketch shows only the first
   two, but the IPv6, UDP and CoAP fields live in the later ones *(my call)*. Selecting a field opens its view and marks
   its bytes *(my call)*. The selected frame stays selected when new frames arrive.
-- **Not decrypted:** a line gives the count, with "Show them" and "Keys". It names two causes, because some frames
+- **Not decrypted:** a line gives the count, with "Show them"; "Keys" is beside the filter. It names two causes, because some frames
   stay unread even with the right key, as long as their sender is not known yet (4 of 826 in the spike).
 - **Rolling window** (sketches 7 and 15; decided by the user): the page keeps the newest frames and lets the oldest go,
   so a capture runs for its whole length. It keeps at least the newest 20,000 *(my call, reasons in section 6.6)*.

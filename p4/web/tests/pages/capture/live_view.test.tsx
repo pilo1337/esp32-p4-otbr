@@ -207,14 +207,16 @@ describe('live_view', () => {
     });
 
     describe('Frames not decrypted', () => {
-      it('says how many and names both causes, with "Show them" and "Keys"', async () => {
+      it('says how many and names both causes, with "Show them"; "Keys" is there once', async () => {
         await live.begin();
         await live.arrive(3);
         await live.arrive(4, UNREADABLE);
         const line = seen(
           '4 frames could not be decrypted: their key is missing, or their sender is not known yet.',
         ).parentElement as HTMLElement;
-        fireEvent.click(within(line).getByRole('button', { name: 'Keys' }));
+        expect(within(line).queryByRole('button', { name: 'Keys' })).toBeNull();
+        // Finds one button only: the one beside the filter.
+        await click('Keys');
         expect(within(dialog()).getByRole('list', { name: 'Thread network keys' })).toBeTruthy();
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
         await click('Show them');

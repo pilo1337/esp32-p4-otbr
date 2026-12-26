@@ -115,7 +115,6 @@ function Notes({ again, compact }: { again: boolean; compact: boolean }) {
               : `${frames(notDecrypted)} could not be decrypted: their key is missing, or their sender is not known yet.`}
           </p>
           <Button onClick={showNotDecrypted}>Show them</Button>
-          <Button onClick={openKeys}>Keys</Button>
         </div>
       )}
     </>

@@ -133,7 +133,7 @@ test.describe('capture', () => {
     await expect(page.getByText(/ of 33 frames$/)).toBeVisible({ timeout: 10_000 });
     await expect(row(page, 30)).not.toContainText('OnOff');
 
-    await button(page, 'Keys').last().click();
+    await button(page, 'Keys').click();
     await button(page, 'Add Zigbee key').click();
     await page
       .getByRole('textbox', { name: 'Network key' })
