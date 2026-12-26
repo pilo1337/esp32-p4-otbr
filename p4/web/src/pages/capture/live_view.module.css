@@ -219,6 +219,25 @@
     border-top: 1px solid var(--rule);
   }
 
+  /* Scrolled down: the list has the screen, with Stop above it. The rest stays within reach of the Tab key. */
+  .live[data-tucked] {
+    min-height: 100dvh;
+  }
+
+  .live[data-tucked] > .panel > :not(.frames, .stopped, [data-stays]) {
+    height: 0;
+    min-height: 0;
+    margin-top: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border: 0;
+    overflow: clip;
+  }
+
+  .live[data-tucked] > .panel > .frames {
+    margin-top: 0;
+  }
+
   .empty {
     top: 0;
     padding: var(--space-3);

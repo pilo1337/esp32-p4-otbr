@@ -34,7 +34,8 @@ Keep the page open: closing or reloading it ends the capture and discards its fr
 If the computer or phone disappears from the network, the board ends the capture by itself. On a quiet channel that
 takes about 16 seconds, on a busy one somewhat longer.
 
-On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap and Keys:
+On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap and Keys. Scroll the list down
+to hide the filters and the top bar, and up to bring them back:
 
 <img src="images/capture-phone.png" width="300" alt="Packet capture on a phone: Stop, the filter box, the quick filters in one row and the list with two lines per frame">
 

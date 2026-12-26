@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { tucked } from '../../state/tucked';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { MessageLine } from '../../ui/message_line';
@@ -8,7 +9,7 @@ import { captureSession, restartAnalyzer, savePcap } from './capture_session';
 import { CaptureStatus, channelText } from './capture_status';
 import { FilterBar } from './filter_bar';
 import { FrameDetails } from './frame_details';
-import { FrameList } from './frame_list';
+import { FrameList, IN_VIEW } from './frame_list';
 import { DEFAULT_LIMITS } from './frame_window';
 import { KeysDialog, openKeys } from './keys_dialog';
 import styles from './live_view.module.css';
@@ -164,6 +165,9 @@ type LiveViewProps = {
   returning: boolean;
 };
 
+/** Whether the list had the screen for itself when a frame was opened. */
+let hadRoom = false;
+
 /** A capture on this page, while it runs and after it: its status, its frames, and one of them in detail. */
 export function LiveView({ compact, returning }: LiveViewProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -182,6 +186,17 @@ export function LiveView({ compact, returning }: LiveViewProps) {
   const onAnalyzer = hasFocus(find('[data-analyzer]')) || hasFocus(find('[data-filters]'));
   const onStatus = hasFocus(find('[data-status]')?.parentElement);
 
+  // What has changed is above the list.
+  useLayoutEffect(() => {
+    tucked.value = false;
+  }, [running, stopped]);
+  useLayoutEffect(() => {
+    tucked.value = compact && returning && hadRoom;
+    return () => {
+      hadRoom = tucked.peek();
+      tucked.value = false;
+    };
+  }, [compact]);
   useLayoutEffect(() => find(returning ? '[role="grid"]' : '[data-status]')?.focus(), []);
   useLayoutEffect(() => {
     if (!running && onStatus) find('[data-status]')?.focus();
@@ -193,7 +208,14 @@ export function LiveView({ compact, returning }: LiveViewProps) {
   }, [about]);
 
   return (
-    <div ref={box} class={styles.live}>
+    <div
+      ref={box}
+      class={styles.live}
+      data-tucked={tucked.value || undefined}
+      onFocusIn={(e) => {
+        if (!(e.target as Element).closest(IN_VIEW)) tucked.value = false;
+      }}
+    >
       {stopped && !compact && <AnalyzerStopped compact={false} />}
       <section class={styles.panel} aria-label="Frames">
         {running ? <CaptureStatus compact={compact} /> : <CaptureEnd />}

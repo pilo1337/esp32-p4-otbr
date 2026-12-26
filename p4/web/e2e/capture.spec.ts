@@ -346,6 +346,57 @@ test.describe('capture', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(server.active()).toBe(true);
     });
+
+    test('scrolling down hides the top bar and the filters, up brings them back, and the rows stay under the finger', async ({
+      page,
+    }) => {
+      await capture(page);
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: string, y?: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type: type as 'touchStart',
+          touchPoints: y === undefined ? [] : [{ x: 200, y }],
+        });
+      const swipe = async (from: number, to: number) => {
+        await touch('touchStart', from);
+        for (let i = 1; i <= 10; i++) await touch('touchMove', from + ((to - from) * i) / 10);
+        // Held still, so that the list does not glide on.
+        await page.waitForTimeout(150);
+        await touch('touchEnd');
+        await page.waitForTimeout(300);
+      };
+      const topOf = async (target: Locator) => (await target.boundingBox())?.y ?? Number.NaN;
+      const heightOf = async (target: Locator) => (await target.boundingBox())?.height ?? 0;
+      const filter = page.getByLabel('Filter');
+      const bar = page.getByRole('banner');
+      const before = await heightOf(list(page));
+
+      // Up first, away from the end of the list.
+      await swipe(400, 780);
+      await expect(filter).toBeInViewport();
+      const row = list(page).getByRole('row').nth(12);
+      const text = await row.textContent();
+      const same = list(page)
+        .getByRole('row')
+        .filter({ hasText: text ?? '' })
+        .first();
+      const at = await topOf(same);
+
+      await swipe(700, 600);
+      expect(await heightOf(bar)).toBe(0);
+      await expect(filter).not.toBeInViewport();
+      await expect(button(page, 'Stop')).toBeInViewport({ ratio: 1 });
+      expect(await heightOf(list(page))).toBeGreaterThan(before + 180);
+      // It moved with the finger, and not also by the room that was won.
+      expect(Math.abs((await topOf(same)) - (at - 100))).toBeLessThan(25);
+
+      const again = await topOf(same);
+      await swipe(600, 660);
+      await expect(filter).toBeInViewport({ ratio: 1 });
+      expect(await heightOf(bar)).toBeGreaterThan(40);
+      expect(await heightOf(list(page))).toBe(before);
+      expect(Math.abs((await topOf(same)) - (again + 60))).toBeLessThan(25);
+    });
   });
 
   test('keyboard only: load, start, select a frame, reach its bytes, stop, new capture', async ({

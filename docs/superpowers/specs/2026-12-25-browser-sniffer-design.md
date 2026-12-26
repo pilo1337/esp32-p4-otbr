@@ -144,6 +144,10 @@ The error takes the place of the load button. The form, the keys and the rest of
 **On a phone** (below 700 px, the width the UI already uses) nothing is missing, it is only arranged differently:
 
 - The list shows two lines per frame. All quick filters sit in a row that scrolls sideways.
+- Scrolling the list down hides the top bar, the notes and the filters, so the list has the screen; scrolling up brings
+  them back (asked for 2026-12-26). The row with Stop stays. It goes by the finger, not by the list, which also scrolls
+  by itself, and the rows stay under the finger. They also come back when the capture ends, the analyzer stops, or one
+  of them gets the focus.
 - **More** opens a sheet from the bottom with the counts (frames, dropped, not decrypted), Pause list, Save .pcap and
   Keys. Stop stays in view above the list.
 - A frame opens on a screen of its own with the tabs **Fields** and **Bytes**, and Previous and Next at the bottom,

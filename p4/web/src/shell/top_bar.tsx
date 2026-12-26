@@ -3,6 +3,7 @@ import type { Theme } from '../lib/theme';
 import { STACK_NAMES } from '../lib/words';
 import { auth, logout } from '../state/auth';
 import { locked } from '../state/lock';
+import { tucked } from '../state/tucked';
 import { BrandMark } from '../ui/brand_mark';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';
@@ -56,7 +57,13 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
 
   return (
     <>
-      <header class={styles.bar}>
+      <header
+        class={styles.bar}
+        data-tucked={tucked.value || undefined}
+        onFocusIn={() => {
+          tucked.value = false;
+        }}
+      >
         {pageTitle === null ? (
           <a class={styles.brand} href={hrefFor('overview')}>
             <BrandMark />

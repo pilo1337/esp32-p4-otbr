@@ -9,6 +9,7 @@ import {
 } from '../../../src/pages/capture/capture_decode';
 import { CapturePage } from '../../../src/pages/capture/capture_page';
 import { captureSession as session } from '../../../src/pages/capture/capture_session';
+import { tucked } from '../../../src/state/tucked';
 import { stubDialog, viewport } from '../../ui/dialog_stub';
 import { fakeHistory } from './fake_history';
 import { liveCapture, stubScrolling } from './live_capture';
@@ -124,6 +125,111 @@ async function capture(count = 6, limits?: typeof SMALL): Promise<void> {
 }
 
 describe('phone_view', () => {
+  describe('scrolling the list', () => {
+    /** A finger moves up by `px`, which scrolls down; negative: the other way. */
+    const swipe = async (px: number) => {
+      const grid = list() as HTMLElement;
+      fireEvent.touchStart(grid, { touches: [{ clientY: 400 }] });
+      for (const part of [0.3, 0.6, 1])
+        fireEvent.touchMove(grid, { touches: [{ clientY: 400 - px * part }] });
+      fireEvent.touchEnd(grid, { touches: [] });
+      await live.pass(20);
+    };
+    beforeEach(async () => {
+      await live.begin();
+      await live.arrive(40);
+    });
+
+    it('down hides what is above the list, up brings it back', async () => {
+      expect(tucked.value).toBe(false);
+      await swipe(100);
+      expect(tucked.value).toBe(true);
+      await swipe(100);
+      expect(tucked.value).toBe(true);
+      await swipe(-60);
+      expect(tucked.value).toBe(false);
+    });
+
+    it('a finger that hardly moves changes nothing', async () => {
+      await swipe(15);
+      expect(tucked.value).toBe(false);
+    });
+
+    it('two fingers change nothing', async () => {
+      const grid = list() as HTMLElement;
+      const at = (y: number) => ({ touches: [{ clientY: y }, { clientY: y + 50 }] });
+      fireEvent.touchStart(grid, at(400));
+      fireEvent.touchMove(grid, at(200));
+      expect(tucked.value).toBe(false);
+    });
+
+    it('new frames change nothing', async () => {
+      await live.arrive(10);
+      expect(tucked.value).toBe(false);
+      await swipe(100);
+      await live.arrive(10);
+      expect(tucked.value).toBe(true);
+    });
+
+    it('the filter that gets the focus brings it back', async () => {
+      await swipe(100);
+      act(() => screen.getByLabelText('Filter').focus());
+      expect(tucked.value).toBe(false);
+    });
+
+    it('the filter that has the focus gives it to the list', async () => {
+      screen.getByLabelText('Filter').focus();
+      await swipe(100);
+      expect(document.activeElement).toBe(list());
+      expect(tucked.value).toBe(true);
+    });
+
+    it('the end of the capture brings it back', async () => {
+      await swipe(100);
+      await live.end();
+      expect(tucked.value).toBe(false);
+    });
+
+    it('a stopped analyzer brings it back', async () => {
+      await swipe(100);
+      await live.crash();
+      expect(tucked.value).toBe(false);
+    });
+
+    it('a frame has the top bar, and the list is as before after it', async () => {
+      await swipe(100);
+      await press(screen.getAllByRole('row').at(-1) as HTMLElement);
+      expect(list()).toBeNull();
+      expect(tucked.value).toBe(false);
+      await press(button('All frames'));
+      expect(list()).not.toBeNull();
+      expect(tucked.value).toBe(true);
+    });
+
+    it('the wide layout and another page have the top bar', async () => {
+      await swipe(100);
+      act(() => turn(false));
+      expect(tucked.value).toBe(false);
+      act(() => turn(true));
+      await swipe(100);
+      expect(tucked.value).toBe(true);
+      cleanup();
+      expect(tucked.value).toBe(false);
+    });
+  });
+
+  describe('scrolling a list that fits', () => {
+    it('hides nothing', async () => {
+      await live.begin();
+      await live.arrive(3);
+      const grid = list() as HTMLElement;
+      fireEvent.touchStart(grid, { touches: [{ clientY: 400 }] });
+      fireEvent.touchMove(grid, { touches: [{ clientY: 200 }] });
+      await live.pass(20);
+      expect(tucked.value).toBe(false);
+    });
+  });
+
   describe('render', () => {
     describe('List', () => {
       it('shows two lines per frame', async () => {

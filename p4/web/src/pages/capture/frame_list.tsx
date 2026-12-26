@@ -1,6 +1,7 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a table cannot place its rows by hand
 // biome-ignore-all lint/a11y/useFocusableInteractive: the grid keeps the focus and names its active row
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { tucked } from '../../state/tucked';
 import {
   captureDecode,
   type ListRow,
@@ -18,6 +19,10 @@ const WIDE_ROW = 34;
 const PHONE_ROW = 61;
 /** Rows drawn above and below those in view. */
 const AROUND = 10;
+/** How far a finger moves before what is above the list goes out of view or comes back. */
+const SWIPE = 24;
+/** What stays in view then. */
+export const IN_VIEW = '[role="grid"], [data-stays]';
 const COLUMNS = ['No.', 'Time', 'Source', 'Destination', 'Protocol', 'RSSI', 'Info'];
 const LEFT_OUT = 'Left out of decoding';
 
@@ -148,6 +153,42 @@ export function FrameList({ compact }: { compact: boolean }) {
     return () => {
       observer.disconnect();
       left = { capture, rows: el.scrollTop / ROW, moved: movedBefore.current };
+    };
+  }, []);
+
+  // The finger and not the scrolling: the list scrolls by itself too, and its height changes with what goes.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !compact) return;
+    let from = 0;
+    const onTouch = (e: TouchEvent) => {
+      from = e.touches[0]?.clientY ?? 0;
+    };
+    const onMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY ?? 0;
+      if (e.touches.length !== 1 || Math.abs(from - y) < SWIPE) return;
+      const down = from > y;
+      from = y;
+      if (down === tucked.peek() || (down && el.scrollHeight <= el.clientHeight)) return;
+      const focused = document.activeElement;
+      if (down && focused !== document.body && !focused?.closest(IN_VIEW))
+        el.focus({ preventScroll: true });
+      const before = el.getBoundingClientRect().top;
+      tucked.value = down;
+      // The rows stay under the finger.
+      requestAnimationFrame(() => {
+        if (following.peek()) return;
+        el.scrollTop += el.getBoundingClientRect().top - before;
+        own.current = el.scrollTop;
+      });
+    };
+    el.addEventListener('touchstart', onTouch, { passive: true });
+    el.addEventListener('touchend', onTouch, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouch);
+      el.removeEventListener('touchend', onTouch);
+      el.removeEventListener('touchmove', onMove);
     };
   }, []);
 

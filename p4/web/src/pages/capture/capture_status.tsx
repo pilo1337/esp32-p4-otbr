@@ -66,7 +66,7 @@ function StopButton({ compact }: { compact: boolean }) {
 /** The running capture: what it does, and the way to stop it. */
 export function CaptureStatus({ compact }: { compact: boolean }) {
   return (
-    <div class={styles.status}>
+    <div class={styles.status} data-stays>
       <h2 class={styles.state} tabIndex={-1} data-status>
         <StateChip compact={compact} />
       </h2>
