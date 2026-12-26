@@ -264,6 +264,40 @@ describe('Shell', () => {
     });
   });
 
+  describe('on /ui/capture', () => {
+    it('shows the Packet capture page once its chunk has loaded', async () => {
+      const real = await vi.importActual<typeof import('../../src/shell/lazy_pages')>(
+        '../../src/shell/lazy_pages',
+      );
+      const asked: string[] = [];
+      lazyChunk.load = (id) => {
+        asked.push(id);
+        return real.loadLazyPages(id);
+      };
+      open('/ui/capture');
+      expect(
+        await within(screen.getByRole('main')).findByRole('heading', {
+          level: 1,
+          name: 'Packet capture',
+        }),
+      ).toBeTruthy();
+      expect(asked).toEqual(['capture']);
+    });
+
+    // Vite rejects a dynamic import when the chunk's stylesheet cannot be fetched, as it does for the chunk itself.
+    it.each([
+      ['its chunk', new TypeError('Failed to fetch dynamically imported module')],
+      ['its stylesheet', new Error('Unable to preload CSS for /ui/a/capture.css')],
+    ])('shows "Page not loaded" when %s cannot be fetched', async (_what, reason) => {
+      vi.resetModules();
+      const fresh = await import('../../src/shell/shell');
+      lazyChunk.load = () => Promise.reject(reason);
+      window.history.replaceState(null, '', '/ui/capture');
+      render(<fresh.Shell theme={theme()} />);
+      expect(await within(screen.getByRole('main')).findByText('Page not loaded')).toBeTruthy();
+    });
+  });
+
   describe('on a route of the lazy chunk', () => {
     it('renders the page once the chunk has loaded', async () => {
       lazyChunk.load = async () => ({ 'mesh-tools': () => <p>Fake mesh tools page</p> });

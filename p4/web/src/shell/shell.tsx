@@ -5,7 +5,6 @@ import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
 import { AboutPage } from '../pages/about/about_page';
 import { BoardPage } from '../pages/board/board_page';
-import { CapturePage } from '../pages/capture/capture_page';
 import { EthernetPage } from '../pages/ethernet/ethernet_page';
 import { FirmwarePage } from '../pages/firmware/firmware_page';
 import { LogsPage } from '../pages/logs/logs_page';
@@ -34,7 +33,6 @@ const PAGES: Partial<Record<string, ComponentType>> = {
   overview: OverviewPage,
   board: BoardPage,
   usbip: UsbipPage,
-  capture: CapturePage,
   logs: LogsPage,
   radios: RadiosPage,
   ethernet: EthernetPage,
@@ -61,8 +59,8 @@ function framed<P extends object>(Page: ComponentType<P>, props: P): ComponentTy
 }
 
 /**
- * A page of a lazy chunk. The loader never rejects and never waits for ever: a chunk that cannot be fetched, or
- * that has not come after CHUNK_LOAD_MAX_MS, gives the load-error panel, so the Router does not keep the old route on
+ * A page of a lazy chunk. The loader never rejects and never waits for ever: a chunk or stylesheet that cannot be
+ * fetched, or that has not come after CHUNK_LOAD_MAX_MS, gives the load-error panel, so the Router does not keep the old route on
  * screen.
  */
 function lazyFrame(item: NavItem): ComponentType {

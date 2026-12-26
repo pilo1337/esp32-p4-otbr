@@ -53,7 +53,9 @@ test.describe('routes', () => {
   test.describe('On first load of /ui/thread/network (a page of the lazy chunk)', () => {
     test.use({ viewport: WIDE });
 
-    test('at most 7 requests go to /ui/: the six of /ui/ and the page chunk', async ({ page }) => {
+    test('at most 8 requests go to /ui/: the six of /ui/, the page chunk and its stylesheet', async ({
+      page,
+    }) => {
       const seen = requests(page);
       await page.goto('/ui/thread/network', { waitUntil: 'load' });
       await expect(
@@ -62,8 +64,27 @@ test.describe('routes', () => {
       await page.evaluate(() => document.fonts.ready);
       await page.waitForLoadState('networkidle');
       const ui = seen.map((r) => new URL(r.url()).pathname).filter((p) => /^\/ui(\/|$)/.test(p));
-      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(7);
-      expect(ui.filter((p) => p.endsWith('.css'))).toHaveLength(1);
+      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(8);
+      expect(ui.filter((p) => p.endsWith('.css'))).toHaveLength(2);
+    });
+  });
+
+  test.describe("On a lazy page's stylesheet that cannot be fetched", () => {
+    test.use({ viewport: WIDE });
+
+    test('shows "Page not loaded", and the menu keeps working', async ({ page }) => {
+      await page.goto('/ui/');
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(
+        1,
+      );
+      await page.route('**/ui/a/*.css', (route) => route.abort());
+      const menu = page.getByRole('navigation', { name: 'Pages' });
+      await menu.getByRole('link', { name: 'Packet capture' }).click();
+      await expect(page.getByRole('main').getByText('Page not loaded')).toBeVisible();
+      await menu.getByRole('link', { name: 'Overview' }).click();
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(
+        1,
+      );
     });
   });
 
