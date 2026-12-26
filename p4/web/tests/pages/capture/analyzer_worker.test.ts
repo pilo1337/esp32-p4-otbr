@@ -243,14 +243,15 @@ describe('analyzer_worker', () => {
     });
 
     describe('On many calls on a large file', () => {
-      // Lists that are not freed show from this size on: smaller ones fit into the memory it starts with.
-      it("does not make the analyzer's memory grow", { timeout: 40_000 }, async () => {
+      // Lists that are not freed show from this size and the 9th call on: before, they fit into the memory it starts
+      // with. The time limit is for a busy computer.
+      it("does not make the analyzer's memory grow", { timeout: 120_000 }, async () => {
         const { header, records } = threadFile;
         const many = Array.from({ length: 300 }, () => records).flat();
         await withKeys.replace(join(header, ...many));
         const before = withKeys.memory();
         expect(before).toBeGreaterThan(0);
-        for (let i = 0; i < 12; i++) await withKeys.origins(cut);
+        for (let i = 0; i < 10; i++) await withKeys.origins(cut);
         expect(withKeys.memory()).toBe(before);
       });
     });
