@@ -1,29 +1,91 @@
 # Packet capture
 
-The board can record the 802.15.4 radio traffic of one Thread or Zigbee channel into a file for
-[Wireshark](https://www.wireshark.org/), to see what devices actually send.
+The board can listen to one Thread or Zigbee channel and show what devices actually send: on its own page in the
+browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 
-!!! warning "Thread stops while it records"
+!!! warning "Thread stops while it captures"
     The radio can only listen or take part, not both. During a capture this board leaves the Thread network; other
     border routers keep it up, and the board rejoins by itself when the capture ends.
 
 ## On the Packet capture page
 
-**System › Packet capture**:
+**System › Packet capture**, with **On this page** selected:
 
-<img src="images/capture.png" width="640" alt="System › Packet capture page: the warning that the Thread network stops while a capture runs, Channel (auto), the lengths 30 s, 1 min, 10 min and 1 h, Start capture, and Watch live in Wireshark with the curl | wireshark command and Copy">
+<img src="images/capture.png" width="640" alt="System › Packet capture page before a capture: On this page, In a file and In Wireshark; channel and length; Load packet analyzer; the lists of Thread and Zigbee network keys">
 
-1. **Channel:** 11 to 26. Leave it empty for the Thread network's channel.
-2. Pick the length: 30 s, 1 min, 10 min or 1 h. You can stop early with **Stop capture**.
-3. **Start capture.** Your browser saves `sniffer.pcap` as the frames arrive. Open it in Wireshark.
+1. **Channel:** 11 to 26. Leave it empty for the Thread network's channel. Pick the length: 30 s, 1 min, 10 min or 1 h.
+2. **Load packet analyzer.** Your browser downloads it from the internet, about 22 MB (see
+   [below](#the-packet-analyzer)). Nothing is downloaded before you press the button, and Thread keeps running.
+3. Add the keys of other networks you want to read (see [Keys](#keys)). The board's own Thread key is always used.
+4. **Start capture.**
 
-<img src="images/capture-running.png" width="640" alt="Packet capture page during a capture: Capturing on channel 15 with a progress bar, time left, frames and dropped frames, Stop capture; the status strip says Packet capture running">
+<img src="images/capture-live.png" width="640" alt="Packet capture page during a capture: status with channel, time left, frames and dropped, Save .pcap and Stop capture; the filter box with quick filters; the list of frames; the fields and bytes of the selected frame">
 
-**Dropped** counts frames lost because the computer read too slowly.
+- The list follows new frames until you scroll up, select a frame or press **Pause list**. The capture goes on.
+- Select a frame to see its fields and bytes. Selecting a field marks its bytes.
+- The filter box takes Wireshark's
+  [display filters](https://www.wireshark.org/docs/wsug_html_chunked/ChWorkBuildDisplayFilterSection.html), such as
+  `ipv6.addr == fe80::1` or `coap`. The buttons below it hide or show common kinds of frames; acks and beacons are
+  hidden at first.
+- **Save .pcap** saves the frames on the page for Wireshark, during the capture or after it.
+- **Dropped** counts frames lost because the computer read too slowly.
+
+Keep the page open: closing or reloading it ends the capture and discards its frames. On a phone keep the screen on too.
+If the computer or phone disappears from the network, the board ends the capture within about 16 seconds.
+
+On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap and Keys:
+
+<img src="images/capture-phone.png" width="300" alt="Packet capture on a phone: Stop, the filter box, the quick filters in one row and the list with two lines per frame">
+
+### Long captures
+
+The page keeps at least the newest 20,000 frames, about half an hour on a busy network. Then the oldest ones leave, and
+**Save .pcap** saves what is left. To keep everything, capture [into a file](#into-a-file).
+
+A frame keeps its number for the whole capture. But a filter on `frame.number` counts only the frames the analyzer has
+at that moment, so after old frames have left it finds other frames than the numbers in the list.
+
+### Keys
+
+The contents of most frames are encrypted. The board's own Thread network key is read from the board. For another
+network, press **Add Thread key** or **Add Zigbee key**:
+
+- **Thread:** the network key, 32 hex digits. Home Assistant shows it for its preferred network.
+- **Zigbee:** the network key as ZHA shows it, or the list of numbers from the Zigbee2MQTT configuration.
+
+Keys stay in your browser: they go neither to the board nor to the internet. A key is gone when you reload the page,
+unless you tick **Remember this key in this browser**. Then it is stored there unencrypted, until you remove it or
+[log out](security.md).
+
+**Not decrypted** counts the frames that stayed unreadable. Either the key is missing, or the analyzer does not know
+the sender yet: most Thread frames carry only a short address, and the long one, which decrypting needs, comes in some
+other frame. A few such frames are normal at the start of a capture.
+
+### The packet analyzer
+
+The page uses [Wiregasm](https://github.com/good-tools/wiregasm) 2.1.0, Wireshark built for the browser. It is not part
+of the firmware. Your browser loads it from the public server cdn.jsdelivr.net and normally keeps it, so the next time
+is quick.
+
+- **What the server sees:** your public address and the address you opened the web UI with, such as
+  `http://192.168.1.20`. No key and no frame is sent.
+- **What protects you:** the page accepts only the exact files it was tested with, and runs them sealed off from the
+  board and from the internet.
+- **Without internet access** the page says that the analyzer could not be loaded. Everything else keeps working, and
+  you can still capture into a file.
+- **If it stops** during a capture, the capture goes on. **Restart analyzer** decodes the frames again. Frames that may
+  have made it stop are left out of the list, but **Save .pcap** still has them.
+
+## Into a file
+
+Select **In a file**, pick the channel and the length, then **Start capture**. Your browser saves `sniffer.pcap` as the
+frames arrive, and no internet access is needed. Open the file in Wireshark. You can stop early with **Stop capture**.
+
+<img src="images/capture-running.png" width="640" alt="Packet capture page while a file is saved: Capturing on channel 15 with a progress bar, time left, frames and dropped frames, Stop capture; the status strip says Packet capture running">
 
 ## Live in Wireshark
 
-**Watch live in Wireshark** on the page shows a command that streams the capture straight into Wireshark from a
+**In Wireshark** on the page shows a command that streams the capture straight into Wireshark from a
 terminal:
 
 ```
@@ -42,6 +104,12 @@ has a place for it: `curl -N -H 'Authorization: Bearer <token>' ...`. The captur
 - The frames carry the signal strength (RSSI) and link quality (LQI) of each frame, but no checksum (FCS): Wireshark's
   checksum warnings don't apply.
 - A capture never survives a reboot: the board always starts as a border router.
+- Times count from the start of the capture. They come from the radio's own clock, so the dates Wireshark shows are not
+  real.
+- On the page, Thread addresses that are shortened on the air are filled in with this board's mesh-local prefix, so those
+  of another Thread network on the channel get the wrong one. Shortened addresses with other prefixes show without theirs.
+- Service registrations (SRP) are recognised on the ports OpenThread uses. Those of another maker's border router may
+  show as plain UDP.
 - Thread frames are encrypted. To read them in Wireshark, add the network key under **Preferences > Protocols >
   IEEE 802.15.4 > Decryption keys** with the key hash **Thread hash** (Home Assistant shows the network key; the board
   has it in its dataset).

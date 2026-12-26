@@ -160,7 +160,7 @@ export function fakeAnalyzer(): FakeAnalyzer {
           {
             label: `Response To: ${number - 1}`,
             start: 0,
-            length: 0,
+            length: 1,
             view: 0,
             reference: number - 1,
             children: [],

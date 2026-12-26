@@ -9,6 +9,11 @@ release's `versions.txt`.
 
 ### Added
 
+- Packet capture in the browser: **System › Packet capture** shows Thread and Zigbee frames live, decoded and decrypted,
+  with Wireshark's display filters, fields and bytes, also on a phone. No Wireshark is needed. The packet analyzer
+  (Wiregasm, about 22 MB) is loaded from cdn.jsdelivr.net only when you press **Load packet analyzer**; without internet
+  access, capturing into a file works as before. Network keys can be added for Thread and for Zigbee and stay in the
+  browser. See `docs/sniffer.md`.
 - An optional login for the web UI and the HTTP API (authentication), off by default, on the new page System › Security.
   With it on, a browser needs the admin password, and Home Assistant, ZHA, Prometheus and scripts need an API token. A
   token opens the Thread REST API, the Zigbee connection, read-only status and metrics, or everything. **Connect Home

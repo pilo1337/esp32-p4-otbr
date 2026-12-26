@@ -133,6 +133,21 @@ describe('live_view', () => {
         expect(screen.getByRole('tree')).toBeTruthy();
         expect(screen.getByRole('tab', { name: 'Raw' })).toBeTruthy();
         noButton('Bytes');
+        expect(document.querySelector('mark')).toBeNull();
+        fireEvent.click(screen.getByRole('treeitem', { name: /Response To/ }));
+        expect(document.querySelector('mark')?.textContent?.trim()).toMatch(/^[0-9a-f]{2}$/);
+      });
+
+      it('keeps the selected field while new frames arrive', async () => {
+        await live.begin();
+        await live.arrive(3);
+        act(() => selectFrame(2));
+        await live.pass();
+        fireEvent.click(screen.getByRole('treeitem', { name: /Response To/ }));
+        await live.arrive(3);
+        await live.pass();
+        expect(screen.getByRole('treeitem', { selected: true })).toBeTruthy();
+        expect(document.querySelector('mark')).toBeTruthy();
       });
 
       it('goes to a frame that a field refers to, and keeps the focus there', async () => {

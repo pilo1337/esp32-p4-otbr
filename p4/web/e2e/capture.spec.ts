@@ -83,6 +83,18 @@ test.describe('capture', () => {
       ).toBeVisible();
     });
 
+    test('a selected field stays selected while frames arrive', async ({ page }) => {
+      await capture(page);
+      await row(page, 44).click();
+      await page.getByRole('treeitem', { name: /^Internet Protocol Version 6/ }).click();
+      await expect(page.getByRole('treeitem', { selected: true })).toBeVisible();
+      server.feed(records('thread', 10));
+      await expect(page.getByText('72 of 96 frames')).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+        'Internet Protocol Version 6',
+      );
+    });
+
     test('a new frame appears within 3 s', async ({ page }) => {
       await capture(page);
       server.feed(records('thread', 10));
