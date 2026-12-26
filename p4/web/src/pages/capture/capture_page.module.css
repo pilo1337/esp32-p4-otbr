@@ -5,6 +5,10 @@
   max-width: 48rem;
 }
 
+.live {
+  max-width: none;
+}
+
 .title {
   margin: 0;
   font-size: var(--text-xl);

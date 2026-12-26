@@ -48,6 +48,9 @@ export const captureSession = {
   duration: signal(60),
   /** Monotonic ms. */
   startedAt: signal<number | null>(null),
+  endedAt: signal<number | null>(null),
+  /** Frames the board could not send fast enough. */
+  drops: signal(0),
   /** Whether frames arrived since the last "Save .pcap". */
   unsaved: signal(false),
   line: signal<{ text: string; error: boolean } | null>(null),
@@ -277,6 +280,8 @@ function dropFrames(): void {
   held = null;
   session.end.value = null;
   session.startedAt.value = null;
+  session.endedAt.value = null;
+  session.drops.value = 0;
   session.unsaved.value = false;
   hooks.capture();
 }
@@ -367,6 +372,13 @@ export async function startCapture(channel: string, duration: number): Promise<v
   void refreshStatus();
 }
 
+/** The board's counter goes on until its next capture, so the last value is read after the end. */
+function readDrops(active: boolean): void {
+  const sniffer = status.peek()?.sniffer;
+  if (sniffer?.active === active)
+    session.drops.value = Math.max(session.drops.peek(), sniffer.drops ?? 0);
+}
+
 /** A connection that dies silently looks like a quiet channel, so the board's status is watched too. */
 function watch(mine: Run): void {
   let asked = false;
@@ -384,6 +396,7 @@ function watch(mine: Run): void {
   };
   const stopEffect = effect(() => {
     if (!reachable.value) void finish(mine, 'connection');
+    if (status.value) readDrops(true);
     if (status.value?.sniffer?.active === false && !asked) {
       asked = true;
       void check();
@@ -408,15 +421,14 @@ async function finish(mine: Run, how: 'closed' | 'connection' | 'radio_fault'): 
   mine.abort.abort();
   // An effect cannot be disposed of while it runs for the first time.
   queueMicrotask(() => mine.unwatch());
+  session.endedAt.value = monotonicMs();
   session.phase.value = 'ended';
-  if (how !== 'closed') {
-    session.end.value = mine.stopping ? 'finished' : how;
-    void refreshStatus();
-    return;
-  }
+  if (how !== 'closed') session.end.value = mine.stopping ? 'finished' : how;
   const read = (await refreshStatus()) || (await refreshStatus());
   // Another capture may have begun, or the frames were dropped.
   if (run !== null || session.phase.peek() !== 'ended') return;
+  if (read) readDrops(false);
+  if (how !== 'closed') return;
   const fault = read && status.peek()?.sniffer?.ended_by_fault === true;
   session.end.value = fault ? 'radio_fault' : 'finished';
 }
@@ -496,6 +508,8 @@ export function resetSession(): void {
   session.channel.value = '';
   session.duration.value = 60;
   session.startedAt.value = null;
+  session.endedAt.value = null;
+  session.drops.value = 0;
   session.unsaved.value = false;
   session.line.value = null;
   session.keys.value = readRemembered(storageOf(window));

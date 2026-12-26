@@ -424,6 +424,18 @@ describe('capture_decode', () => {
         expect(decode.counts.value.withheld).toBe(0);
       });
 
+      it('says that it decodes again until the rows are there', async () => {
+        expect(decode.reopening.value).toBe(false);
+        arrive(3);
+        await pass(0);
+        expect(decode.reopening.value).toBe(false);
+        restart({ takes: { replace: 100 } });
+        await pass(50);
+        expect(decode.reopening.value).toBe(true);
+        await pass(50);
+        expect(decode.reopening.value).toBe(false);
+      });
+
       it('leaves nothing out when it was replaced while it opened', async () => {
         analyzer.takes = { replace: 100 };
         arrive(3);
@@ -502,6 +514,20 @@ describe('capture_decode', () => {
         restart();
         await pass(0);
         expect(analyzer.ids()).toEqual([...range(6, 14), 0]);
+      });
+
+      it('has no fields for a frame that was left out', async () => {
+        arrive(3);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request.startsWith('append') ? 'crash' : undefined);
+        arrive(1);
+        await opened();
+        restart();
+        await pass(0);
+        selectFrame(4);
+        await pass(0);
+        expect(decode.selected.value).toMatchObject({ number: 4, failed: true, view: null });
+        expect(asked('frame')).toEqual([]);
       });
     });
 
@@ -802,6 +828,16 @@ describe('capture_decode', () => {
       expect(decode.selected.value?.number).toBe(12);
       selectNeighbour(-Infinity);
       await pass(0);
+      expect(decode.selected.value?.number).toBe(2);
+    });
+
+    it('goes to the end that was asked for last', async () => {
+      analyzer.takes = { rows: 50 };
+      selectNeighbour(1);
+      await pass(10);
+      selectNeighbour(Infinity);
+      selectNeighbour(-Infinity);
+      await pass(1000);
       expect(decode.selected.value?.number).toBe(2);
     });
 

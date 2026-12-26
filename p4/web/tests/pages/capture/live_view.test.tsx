@@ -1,0 +1,472 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceStatus } from '../../../src/api/types';
+import {
+  captureDecode as decode,
+  selectFrame,
+  setFilter,
+} from '../../../src/pages/capture/capture_decode';
+import { CapturePage } from '../../../src/pages/capture/capture_page';
+import {
+  restartAnalyzer,
+  savePcap,
+  captureSession as session,
+} from '../../../src/pages/capture/capture_session';
+import { stubDialog, viewport } from '../../ui/dialog_stub';
+import { UNREADABLE } from './fake_analyzer';
+import { liveCapture } from './live_capture';
+
+const mocks = vi.hoisted(() => ({
+  loadAnalyzerFiles: vi.fn(),
+  startAnalyzer: vi.fn(),
+  openCapture: vi.fn(),
+}));
+vi.mock('../../../src/pages/capture/analyzer_files', async (original) => ({
+  ...(await original<object>()),
+  loadAnalyzerFiles: mocks.loadAnalyzerFiles,
+}));
+vi.mock('../../../src/pages/capture/analyzer_client', async (original) => ({
+  ...(await original<object>()),
+  startAnalyzer: mocks.startAnalyzer,
+}));
+vi.mock('../../../src/pages/capture/capture_stream', () => ({ openCapture: mocks.openCapture }));
+const live = liveCapture(mocks);
+const SMALL = { keep: 10, trimAt: 15, stoppedMax: 30 };
+
+const button = (name: string) => screen.getByRole('button', { name });
+const noButton = (name: string) => expect(screen.queryByRole('button', { name })).toBeNull();
+const click = async (name: string) => {
+  const target = button(name);
+  target.focus();
+  fireEvent.click(target);
+  await live.pass();
+};
+/** On the page; the texts that are only read out do not count. */
+const NOT_ANNOUNCED = { ignore: '[data-testid="capture-announcer"]' };
+const seen = (text: string | RegExp) => screen.getByText(text, NOT_ANNOUNCED);
+const unseen = (text: string | RegExp) =>
+  expect(screen.queryByText(text, NOT_ANNOUNCED)).toBeNull();
+const value = (label: string) =>
+  screen.getByText(label, { selector: 'dt' }).nextSibling?.textContent;
+const said = () => screen.getByTestId('capture-announcer').textContent;
+const dialog = () => screen.getByRole('dialog');
+
+beforeEach(() => {
+  stubDialog();
+  viewport();
+  live.setUp();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(<CapturePage />);
+});
+afterEach(() => {
+  cleanup();
+  live.tearDown();
+  vi.restoreAllMocks();
+});
+
+describe('live_view', () => {
+  describe('render', () => {
+    describe('Capturing', () => {
+      it('shows channel, time left, frames, dropped, "Save .pcap" and "Stop capture"', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.pass(77_000);
+        expect(value('Channel')).toBe('15');
+        expect(value('Time left')).toBe('8:42');
+        expect(value('Frames')).toBe('3');
+        expect(value('Dropped')).toBe('0');
+        expect(button('Save .pcap')).toBeTruthy();
+        await click('Stop capture');
+        expect(live.calls).toContain('DELETE /device/sniffer');
+      });
+
+      it('takes the place of the form, also once the board says that it captures', async () => {
+        await live.begin();
+        await live.boardSays({});
+        expect(screen.queryByLabelText('Channel')).toBeNull();
+        expect(seen('Live')).toBeTruthy();
+      });
+    });
+
+    describe('Capture started', () => {
+      it('moves focus to the status heading', async () => {
+        await live.begin();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Live' }));
+      });
+    });
+
+    describe('No frame yet, none matches, or none selected', () => {
+      it('says that none has come yet', async () => {
+        await live.begin();
+        expect(
+          seen('No frames yet on channel 15. Frames appear here as devices send them.'),
+        ).toBeTruthy();
+        await live.arrive(1);
+        unseen(/No frames yet/);
+      });
+
+      it('offers "Clear filters" when none matches, and then puts focus on the list', async () => {
+        await live.begin();
+        await live.arrive(3);
+        act(() => setFilter('every 50'));
+        await live.pass();
+        expect(seen('None of the 3 frames match the filters.')).toBeTruthy();
+        await click('Clear filters');
+        unseen(/match the filters/);
+        expect(document.activeElement).toBe(screen.getByRole('grid'));
+      });
+
+      it('says how to see the fields and bytes', async () => {
+        await live.begin();
+        await live.arrive(3);
+        expect(seen('Select a frame to see its fields and bytes.')).toBeTruthy();
+      });
+    });
+
+    describe('Frame selected', () => {
+      it('shows its fields and bytes, and marks those of the selected field', async () => {
+        await live.begin();
+        await live.arrive(3);
+        act(() => selectFrame(2));
+        await live.pass();
+        expect(screen.getByRole('heading', { name: 'Frame 2' })).toBeTruthy();
+        expect(screen.getByRole('tree')).toBeTruthy();
+        expect(screen.getByRole('tab', { name: 'Raw' })).toBeTruthy();
+        noButton('Bytes');
+      });
+
+      it('goes to a frame that a field refers to, and keeps the focus there', async () => {
+        await live.begin();
+        await live.arrive(3);
+        act(() => selectFrame(2));
+        await live.pass();
+        await click('Go to frame 1');
+        expect(decode.selected.value?.number).toBe(1);
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Frame 1' }));
+      });
+
+      it('says that it has left the page, and keeps its fields', async () => {
+        await live.begin(SMALL);
+        await live.arrive(3);
+        act(() => selectFrame(2));
+        await live.pass();
+        await live.arrive(15);
+        expect(seen('This frame has left the page.')).toBeTruthy();
+        expect(screen.getByRole('tree')).toBeTruthy();
+      });
+
+      it('says that it could not be decoded when it stopped the analyzer', async () => {
+        await live.begin();
+        await live.arrive(3);
+        live.analyzer.stopsAt = (request) => (request === 'frame 2' ? 'crash' : undefined);
+        act(() => selectFrame(2));
+        await live.pass();
+        expect(seen('This frame could not be decoded.')).toBeTruthy();
+      });
+    });
+
+    describe('Older frames have left', () => {
+      it('says how many, that they cannot be brought back, and how to keep all next time', async () => {
+        await live.begin(SMALL);
+        await live.arrive(14);
+        unseen(/have left this page/);
+        await live.arrive(6);
+        expect(
+          seen(
+            '10 older frames have left this page and cannot be brought back. It keeps at least the newest 20,000, and "Save .pcap" saves only those. To keep every frame next time, choose "In a file".',
+          ),
+        ).toBeTruthy();
+      });
+    });
+
+    describe('Frames dropped', () => {
+      it('says how many, also after the end', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.boardSays({ sniffer: { active: true, drops: 12 } as DeviceStatus['sniffer'] });
+        expect(value('Dropped')).toBe('12');
+        expect(seen('12 frames were dropped, so the list has gaps.')).toBeTruthy();
+        await live.end('ended', { drops: 13 });
+        expect(seen('13 frames were dropped, so the list has gaps.')).toBeTruthy();
+      });
+    });
+
+    describe('Frames not decrypted', () => {
+      it('says how many and names both causes, with "Show them" and "Keys"', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.arrive(4, UNREADABLE);
+        const line = seen(
+          '4 frames could not be decrypted: their key is missing, or their sender is not known yet.',
+        ).parentElement as HTMLElement;
+        fireEvent.click(within(line).getByRole('button', { name: 'Keys' }));
+        expect(within(dialog()).getByRole('list', { name: 'Thread network keys' })).toBeTruthy();
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+        await click('Show them');
+        expect(decode.rows.value.items.map((row) => row.number)).toEqual([4, 5, 6, 7]);
+      });
+    });
+
+    describe('Decoding again', () => {
+      it('says so, and that the capture goes on only while it does', async () => {
+        await live.begin();
+        await live.arrive(3);
+        live.set = { takes: { replace: 100 } };
+        await act(() => restartAnalyzer());
+        expect(seen('Decoding the frames again. The capture goes on.')).toBeTruthy();
+        await live.pass(100);
+        unseen(/Decoding the frames again/);
+        await live.end();
+        await act(() => restartAnalyzer());
+        expect(seen('Decoding the frames again.')).toBeTruthy();
+      });
+    });
+
+    describe('Frames left out', () => {
+      it('says how many, and that the saved file has them', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.crash();
+        await click('Restart analyzer');
+        expect(
+          seen('1 frame stopped the analyzer and is not decoded. "Save .pcap" has it.'),
+        ).toBeTruthy();
+      });
+    });
+
+    describe('Analyzer stopped, capture running', () => {
+      beforeEach(async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.crash();
+        await live.arrive(4);
+      });
+
+      it('says that the capture is still running', () => {
+        expect(screen.getByRole('heading', { name: 'The packet analyzer stopped' })).toBeTruthy();
+        expect(seen('Capturing, not decoding')).toBeTruthy();
+        expect(seen(/It could not handle one of the frames\./)).toBeTruthy();
+        expect(
+          seen('The capture is still running, and this page keeps the frames it receives.'),
+        ).toBeTruthy();
+        expect(seen('boom')).toBeTruthy();
+      });
+
+      it('says up to which frame the list goes and how many are not decoded yet', () => {
+        expect(
+          seen('The list ends at frame 3. The 5 frames after it are kept but not decoded yet.'),
+        ).toBeTruthy();
+      });
+
+      it('offers no filters, which nobody could apply', () => {
+        expect(screen.queryByLabelText('Filter')).toBeNull();
+        noButton('Hide acks');
+        unseen(/are not decoded\. "Save/);
+      });
+
+      it('offers "Restart analyzer" and "Save .pcap", and keeps the focus', async () => {
+        expect(button('Save .pcap')).toBeTruthy();
+        live.set = { takes: { replace: 100 } };
+        await click('Restart analyzer');
+        expect(document.activeElement?.textContent).toBe(
+          'Decoding the frames again. The capture goes on.',
+        );
+        await live.pass(100);
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Live' }));
+      });
+    });
+
+    describe('Analyzer stopped while the filter had the focus', () => {
+      it('moves the focus to the message', async () => {
+        await live.begin();
+        await live.arrive(3);
+        screen.getByLabelText('Filter').focus();
+        await live.crash();
+        expect(document.activeElement).toBe(
+          screen.getByRole('heading', { name: 'The packet analyzer stopped' }),
+        );
+      });
+    });
+
+    describe('Analyzer stopped, without an answer', () => {
+      it('says that it stopped answering', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.crash('append', 'silent');
+        expect(seen(/It stopped answering\./)).toBeTruthy();
+      });
+    });
+
+    describe('Analyzer stopped, capture ended', () => {
+      it('does not say that a capture is running', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.end();
+        await live.crash();
+        expect(
+          seen(
+            'It could not go on decoding. The capture has ended, and this page still has its frames.',
+          ),
+        ).toBeTruthy();
+        unseen(/still running/);
+        unseen('Capturing, not decoding');
+      });
+    });
+
+    describe('Ended, by a radio fault, or by a lost connection', () => {
+      beforeEach(async () => {
+        await live.begin(SMALL);
+        await live.arrive(3);
+        await live.pass(60_000);
+      });
+
+      it('says how many frames came in which time, with both buttons', async () => {
+        await live.end();
+        expect(screen.getByRole('heading', { name: 'Ended' })).toBeTruthy();
+        expect(seen('3 frames in 1 min. Thread is reconnecting.')).toBeTruthy();
+        expect(button('Save .pcap')).toBeTruthy();
+        expect(button('New capture')).toBeTruthy();
+        noButton('Stop capture');
+      });
+
+      it('names a radio fault', async () => {
+        await live.end('ended', { ended_by_fault: true });
+        await live.boardSays({ mode: 'RADIO_FAULT' });
+        expect(screen.getByRole('heading', { name: 'Ended early' })).toBeTruthy();
+        expect(
+          seen(
+            'A radio fault ended the capture. The 3 frames received before it are below. Thread cannot run until the radio works again. See the status above.',
+          ),
+        ).toBeTruthy();
+      });
+
+      it('names a lost connection', async () => {
+        await live.end('lost');
+        expect(screen.getByRole('heading', { name: 'Ended early' })).toBeTruthy();
+        expect(
+          seen(
+            'The connection to the board broke. The 3 frames received before that are below. This also happens when a phone locks or a computer goes to sleep. Thread is reconnecting.',
+          ),
+        ).toBeTruthy();
+      });
+
+      it('says how many frames are still here when older ones have left', async () => {
+        await live.arrive(17);
+        await live.end();
+        expect(seen(/^20 frames in 1 min\. The newest 10 are still here\./)).toBeTruthy();
+      });
+
+      it("says that Thread is back only when the board's status says so", async () => {
+        await live.end();
+        unseen(/running again/);
+        await live.boardSays({ mode: 'BR_RUNNING' });
+        expect(seen('3 frames in 1 min. Thread is running again.')).toBeTruthy();
+      });
+
+      it.each([
+        ['"Stop capture"', () => button('Stop capture')],
+        ['the status heading', () => screen.getByRole('heading', { name: 'Live' })],
+      ])('moves focus to the line when it was on %s', async (_, focused) => {
+        focused().focus();
+        await live.end();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Ended' }));
+      });
+
+      it('leaves the focus elsewhere alone', async () => {
+        screen.getByRole('grid').focus();
+        await live.end();
+        expect(document.activeElement).toBe(screen.getByRole('grid'));
+      });
+    });
+
+    describe('"New capture", frames not saved', () => {
+      beforeEach(async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.end();
+        await click('New capture');
+      });
+
+      it('asks, with "Keep them" first, "Save .pcap" and "Discard and continue"', async () => {
+        expect(within(dialog()).getByRole('heading').textContent).toBe('Discard these frames?');
+        expect(
+          seen('The 3 frames on this page are not saved. A new capture replaces them.'),
+        ).toBeTruthy();
+        expect(
+          within(dialog())
+            .getAllByRole('button')
+            .map((b) => b.textContent),
+        ).toEqual(['Keep them', 'Save .pcap', 'Discard and continue']);
+        await click('Keep them');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(decode.counts.value.held).toBe(3);
+        expect(document.activeElement).toBe(button('New capture'));
+      });
+
+      it('saves them and stays', async () => {
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Save .pcap' }));
+        await live.pass();
+        expect(session.unsaved.value).toBe(false);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(session.phase.value).toBe('ended');
+      });
+
+      it('goes to the form when they are discarded, with focus on its heading', async () => {
+        await click('Discard and continue');
+        expect(screen.getByLabelText('Channel')).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Capture' }));
+      });
+    });
+
+    describe('"New capture", frames saved or none', () => {
+      it.each([0, 3])('goes to the form, with focus on its heading (%i frames)', async (count) => {
+        await live.begin();
+        if (count > 0) await live.arrive(count);
+        await live.end();
+        savePcap();
+        await click('New capture');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Capture' }));
+      });
+    });
+
+    describe('Announcements', () => {
+      it('say start, analyzer stopped, decoding again and the end with its cause, once each', async () => {
+        expect(said()).toBe('');
+        await live.begin();
+        expect(said()).toBe('The capture has started.');
+        await live.arrive(3);
+        await live.crash();
+        expect(said()).toBe('The packet analyzer stopped. The capture is still running.');
+        live.set = { takes: { replace: 100 } };
+        await act(() => restartAnalyzer());
+        expect(said()).toBe('Decoding the frames again.');
+        await live.pass(100);
+        await live.end('ended', { ended_by_fault: true });
+        expect(said()).toBe('The capture has ended. A radio fault ended it.');
+      });
+
+      it('say the first time that frames left or were dropped', async () => {
+        await live.begin(SMALL);
+        await live.arrive(16);
+        expect(said()).toBe('The oldest frames have started to leave this page.');
+        const dropped = (drops: number) =>
+          live.boardSays({ sniffer: { active: true, drops } as DeviceStatus['sniffer'] });
+        await dropped(1);
+        expect(said()).toBe('Some frames were dropped, so the list has gaps.');
+        await live.arrive(16);
+        await dropped(2);
+        expect(said()).toBe('Some frames were dropped, so the list has gaps.');
+      });
+
+      it('do not say time left, counts or new rows', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.pass(5000);
+        expect(said()).toBe('The capture has started.');
+        for (const element of [screen.getByRole('grid'), screen.getByText('Time left')])
+          expect(element.closest('[aria-live], [role="status"]')).toBeNull();
+      });
+    });
+  });
+});

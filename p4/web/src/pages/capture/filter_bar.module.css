@@ -1,0 +1,70 @@
+.bar {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.typed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.form {
+  flex: 1;
+  min-width: 0;
+}
+
+.input {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.problem {
+  margin: var(--space-1) 0 0;
+  color: var(--fault);
+  overflow-wrap: anywhere;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* High contrast takes the tint away. */
+@media (forced-colors: active) {
+  .chip[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

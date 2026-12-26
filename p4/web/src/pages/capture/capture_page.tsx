@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { monotonicMs } from '../../lib/clock';
 import { lastAnswerAt, status } from '../../state/board';
 import { operation } from '../../state/operation';
@@ -6,9 +6,11 @@ import { Button } from '../../ui/button';
 import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
+import { Announcer } from './announcer';
 import styles from './capture_page.module.css';
 import { captureSession, stopCapture } from './capture_session';
 import { LeaveDialog } from './leave_dialog';
+import { LiveView } from './live_view';
 import { activeView, threadNotice } from './logic';
 import { type Choice, FIRST_CHOICE, SetupView } from './setup_view';
 
@@ -35,10 +37,35 @@ export function CapturePage() {
   const notice = threadNotice(s);
   const line = captureSession.line.value;
   const active = running && sn ? activeView(sn, since) : null;
+  const phase = captureSession.phase.value;
+  const live = phase === 'capturing' || phase === 'ended';
+
+  // "New capture" went away with the frames: the form takes the focus.
+  const page = useRef<HTMLDivElement>(null);
+  const wasLive = useRef(live);
+  useLayoutEffect(() => {
+    if (wasLive.current && !live) {
+      const heading = page.current?.querySelector('h2');
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus();
+    }
+    wasLive.current = live;
+  }, [live]);
+
+  if (live)
+    return (
+      <div ref={page} class={`${styles.page} ${styles.live}`}>
+        <Announcer key="announcer" />
+        <LeaveDialog key="leave" />
+        <h1 class={styles.title}>Packet capture</h1>
+        <LiveView />
+      </div>
+    );
 
   return (
-    <div class={styles.page}>
-      <LeaveDialog />
+    <div ref={page} class={styles.page}>
+      <Announcer key="announcer" />
+      <LeaveDialog key="leave" />
       <h1 class={styles.title}>Packet capture</h1>
       <p class={styles.lead}>
         Watch the 802.15.4 frames on one channel, or save them for Wireshark.
@@ -49,7 +76,7 @@ export function CapturePage() {
         </p>
       )}
 
-      {active ? (
+      {active && phase === 'none' ? (
         <Panel title={active.title}>
           <span class={styles.bar} aria-hidden="true">
             <span class={styles.fill} style={{ width: `${active.pct}%` }} />

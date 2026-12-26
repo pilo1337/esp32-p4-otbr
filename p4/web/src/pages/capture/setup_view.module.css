@@ -69,10 +69,10 @@
     width: 100%;
   }
 
-  .channel input,
-  .fields fieldset button,
   .start,
-  .page button {
+  .page button,
+  .channel input,
+  .fields fieldset button {
     min-height: 44px;
   }
 }

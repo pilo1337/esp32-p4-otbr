@@ -57,6 +57,8 @@ export const captureDecode = {
   filterProblem: signal<string | null>(null),
   quick: signal<ReadonlySet<QuickFilter>>(DEFAULT_QUICK),
   following: signal(true),
+  /** A restarted analyzer has not yet decoded the frames that were decoded before. */
+  reopening: signal(false),
 };
 const { counts, rows, selected, filterText, filterProblem, quick, following } = captureDecode;
 
@@ -276,7 +278,10 @@ async function askRows(
 
   const toCapture = (n: number) => w.captureNumber(n);
   batch(() => {
-    decodedUpTo = opening.decoded ?? decodedUpTo;
+    if (opening.decoded !== undefined) {
+      decodedUpTo = opening.decoded;
+      captureDecode.reopening.value = false;
+    }
     rows.value = {
       from: answer.from,
       items: answer.rows.map((row) => ({
@@ -336,7 +341,7 @@ async function step(a: Analyzer, w: FrameWindow, captureNumber: number): Promise
 async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
   fieldsWait = false;
   const number = w.analyzerNumber(captureNumber);
-  if (number === null || failed.has(captureNumber)) return;
+  if (number === null || failed.has(captureNumber) || w.isWithheld(captureNumber)) return;
   const still = () => selected.peek()?.number === captureNumber;
   try {
     const detail = await ask(a, w, a.frame(number));
@@ -408,7 +413,7 @@ function select(number: number, at: typeof place): void {
     number,
     view: null,
     gone: false,
-    failed: failed.has(number),
+    failed: failed.has(number) || window?.isWithheld(number) === true,
     index: null,
     hasPrevious: false,
     hasNext: false,
@@ -429,7 +434,7 @@ export function selectFrame(number: number): void {
 /** Selects the matching frame this many places after the selected one, or before; at most the last or first. */
 export function selectNeighbour(by: number): void {
   if (!selected.peek()) return;
-  steps += by;
+  steps = Number.isFinite(by) ? steps + by : by;
   work();
 }
 
@@ -447,6 +452,7 @@ function analyzerChanged(next: Analyzer | null): void {
   analyzer = next;
   loaded = false;
   nextOpeningAt = 0;
+  captureDecode.reopening.value = decodedUpTo > 0;
   if (!next) return;
   // With other keys other frames can match, and the selected one can hold more.
   holdRows();
@@ -473,6 +479,7 @@ function captureChanged(): void {
     rows.value = { from: 0, items: [], moved: 0 };
     selected.value = null;
     following.value = true;
+    captureDecode.reopening.value = false;
     counts.value = NO_COUNTS;
     updateCounts();
   });

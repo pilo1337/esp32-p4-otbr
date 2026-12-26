@@ -676,6 +676,34 @@ describe('capture_session', () => {
       expect(session.end.value).toBe('connection');
       expect(currentCapture()?.window.held).toBe(3);
     });
+
+    it('keeps when it was', async () => {
+      const stream = await capture();
+      await vi.advanceTimersByTimeAsync(9000);
+      stream.on.end('ended');
+      await vi.advanceTimersByTimeAsync(5000);
+      const { startedAt, endedAt } = session;
+      expect((endedAt.value ?? 0) - (startedAt.value ?? 0)).toBe(9000);
+      newCapture();
+      expect(endedAt.value).toBeNull();
+    });
+
+    it('keeps the number of dropped frames, with those of the last seconds', async () => {
+      const dropped = (drops: number, active: boolean) =>
+        boardStatus({ mode: active ? 'SNIFFER' : 'BR_RUNNING', sniffer: { active, drops } });
+      const stream = await capture();
+      status.value = dropped(3, true);
+      expect(session.drops.value).toBe(3);
+      board.status = () => json(dropped(5, false));
+      stream.on.end('ended');
+      await settle();
+      expect(session.drops.value).toBe(5);
+      // Somebody else's capture counts anew.
+      status.value = dropped(1, true);
+      expect(session.drops.value).toBe(5);
+      newCapture();
+      expect(session.drops.value).toBe(0);
+    });
   });
 
   describe('addNetworkKey, removeNetworkKey', () => {
