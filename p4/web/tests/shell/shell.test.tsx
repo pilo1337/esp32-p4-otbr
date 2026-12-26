@@ -6,6 +6,7 @@ import type { Theme } from '../../src/lib/theme';
 import { NAV } from '../../src/shell/nav';
 import { Shell } from '../../src/shell/shell';
 import { network, reachable, status, update, zigbee } from '../../src/state/board';
+import { tucked } from '../../src/state/tucked';
 
 /** Counts Router mounts: a route change must not remount it (preact-iso keeps the old route while one loads). */
 const routerMounts = vi.hoisted(() => ({ count: 0 }));
@@ -201,6 +202,19 @@ describe('Shell', () => {
   });
 
   describe('on a phone viewport at another route', () => {
+    it('has the top bar out of view for a page that needs the room, until something in it gets the focus', () => {
+      viewport({ phone: true });
+      open('/ui/board');
+      const top = screen.getByRole('banner').closest('[data-top]') as HTMLElement;
+      expect(top.hasAttribute('data-tucked')).toBe(false);
+      act(() => {
+        tucked.value = true;
+      });
+      expect(top.hasAttribute('data-tucked')).toBe(true);
+      act(() => screen.getByRole('link', { name: 'Back to Overview' }).focus());
+      expect(top.hasAttribute('data-tucked')).toBe(false);
+    });
+
     it('shows a back link to /ui/ and the page title in the top bar, plus three tiny lights', () => {
       viewport({ phone: true });
       open('/ui/board');

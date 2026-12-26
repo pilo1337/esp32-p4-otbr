@@ -155,6 +155,22 @@ describe('frame_list', () => {
       });
     });
 
+    describe('New frames while a finger is on the list', () => {
+      it('stays where it is until the finger is gone', async () => {
+        await live.begin();
+        await live.arrive(40);
+        const grid = screen.getByRole('grid');
+        const at = grid.scrollTop;
+        expect(at).toBeGreaterThan(0);
+        fireEvent.touchStart(grid, { touches: [{ clientY: 100 }] });
+        await live.arrive(5);
+        expect(grid.scrollTop).toBe(at);
+        fireEvent.touchEnd(grid, { touches: [] });
+        await live.arrive(5);
+        expect(grid.scrollTop).toBe(grid.scrollHeight - grid.clientHeight);
+      });
+    });
+
     describe('Scrolled up, or a frame selected', () => {
       beforeEach(async () => {
         await live.begin();

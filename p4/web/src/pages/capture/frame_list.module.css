@@ -95,9 +95,9 @@
 
 /* A phone: two lines per frame. */
 .list.compact {
-  flex: 1 1 244px;
-  height: auto;
-  min-height: 244px;
+  flex: 1 1 auto;
+  height: 0;
+  min-height: calc(96px + var(--above, 0px) + var(--over, 0px));
 }
 
 .compact .body {
@@ -140,4 +140,11 @@
 .second {
   color: var(--muted);
   font-size: var(--text-xs);
+}
+
+/* At its ends the page must not scroll in its place: that moves the phone's address bar, and all with it. */
+@media (min-height: 360px) {
+  .list.compact {
+    overscroll-behavior: contain;
+  }
 }

@@ -14,6 +14,7 @@ import { UsbipPage } from '../pages/usbip/usbip_page';
 import { pageHeld } from '../state/auth';
 import { reachable, status, update, zigbee } from '../state/board';
 import { locked } from '../state/lock';
+import { tucked } from '../state/tucked';
 import { Connecting } from './connecting';
 import { CHUNK_LOAD_MAX_MS, loadLazyPages, withTimeLimit } from './lazy_pages';
 import { LoginScreen } from './login_screen';
@@ -109,9 +110,18 @@ function Layout({ theme }: { theme: Theme }) {
   return (
     <>
       <div class={styles.shell} inert={locked.value}>
-        <OfflineBanner />
-        <TrialBanner />
-        <TopBar theme={theme} pageTitle={pageTitle} segments={segments} />
+        <div
+          class={styles.top}
+          data-top
+          data-tucked={tucked.value || undefined}
+          onFocusIn={() => {
+            tucked.value = false;
+          }}
+        >
+          <OfflineBanner />
+          <TrialBanner />
+          <TopBar theme={theme} pageTitle={pageTitle} segments={segments} />
+        </div>
         <div class={styles.body}>
           {!phone && (
             <Sidebar

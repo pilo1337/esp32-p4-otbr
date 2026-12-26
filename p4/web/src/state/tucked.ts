@@ -1,4 +1,4 @@
 import { signal } from '@preact/signals';
 
-/** Whether a page on a phone needs the room of the top bar, which is out of view then. */
+/** Whether what is above the page is out of view, because the page on a phone needs the room. */
 export const tucked = signal(false);

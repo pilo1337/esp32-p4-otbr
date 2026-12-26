@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { tucked } from '../../state/tucked';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
@@ -123,14 +123,14 @@ function Notes({ again, compact }: { again: boolean; compact: boolean }) {
 }
 
 /** The list, and in its place the reason why it is empty. */
-function Frames({ compact }: { compact: boolean }) {
+function Frames({ compact, covered }: { compact: boolean; covered: number }) {
   const box = useRef<HTMLDivElement>(null);
   const { received, held, matched, undecoded } = captureDecode.counts.value;
   const stopped = captureSession.analyzer.value === 'stopped';
   const nothing = !stopped && matched === 0 && held > 0 && undecoded < held;
   return (
     <div ref={box} class={`${styles.frames} ${stopped ? styles.muted : ''}`}>
-      <FrameList key={String(compact)} compact={compact} />
+      <FrameList key={String(compact)} compact={compact} covered={covered} />
       {received === 0 && captureSession.phase.value === 'capturing' && (
         <p class={styles.empty}>
           {`No frames yet on channel ${channelText()}. Frames appear here as devices send them.`}
@@ -165,8 +165,33 @@ type LiveViewProps = {
   returning: boolean;
 };
 
-/** Whether the list had the screen for itself when a frame was opened. */
-let hadRoom = false;
+/** The heights of what a phone has above the row with Stop, and between that and the frames. */
+type Bars = { above: number; over: number };
+/** As last measured, so that the list comes back from a frame to the place where it was. */
+let lastBars: Bars = { above: 0, over: 0 };
+
+/** Measures them, on a phone. */
+function useBars(box: { current: HTMLDivElement | null }, compact: boolean): Bars {
+  const [bars, setBars] = useState(lastBars);
+  useLayoutEffect(() => {
+    if (!compact) return;
+    const top = document.querySelector<HTMLElement>('[data-top]');
+    const over = box.current?.querySelector<HTMLElement>('[data-over]');
+    const measure = () => {
+      const now = { above: top?.offsetHeight ?? 0, over: over?.offsetHeight ?? 0 };
+      if (now.above === lastBars.above && now.over === lastBars.over) return;
+      // A banner has come, which must be seen.
+      if (now.above > lastBars.above) tucked.value = false;
+      lastBars = now;
+      setBars(now);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const el of [top, over]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [compact]);
+  return compact ? bars : { above: 0, over: 0 };
+}
 
 /** A capture on this page, while it runs and after it: its status, its frames, and one of them in detail. */
 export function LiveView({ compact, returning }: LiveViewProps) {
@@ -186,17 +211,14 @@ export function LiveView({ compact, returning }: LiveViewProps) {
   const onAnalyzer = hasFocus(find('[data-analyzer]')) || hasFocus(find('[data-filters]'));
   const onStatus = hasFocus(find('[data-status]')?.parentElement);
 
+  const { above, over } = useBars(box, compact);
   // What has changed is above the list.
+  const shown = `${running} ${stopped}`;
+  const shownBefore = useRef(shown);
   useLayoutEffect(() => {
-    tucked.value = false;
-  }, [running, stopped]);
-  useLayoutEffect(() => {
-    tucked.value = compact && returning && hadRoom;
-    return () => {
-      hadRoom = tucked.peek();
-      tucked.value = false;
-    };
-  }, [compact]);
+    if (shownBefore.current !== shown) tucked.value = false;
+    shownBefore.current = shown;
+  }, [shown]);
   useLayoutEffect(() => find(returning ? '[role="grid"]' : '[data-status]')?.focus(), []);
   useLayoutEffect(() => {
     if (!running && onStatus) find('[data-status]')?.focus();
@@ -212,6 +234,7 @@ export function LiveView({ compact, returning }: LiveViewProps) {
       ref={box}
       class={styles.live}
       data-tucked={tucked.value || undefined}
+      style={{ '--above': `${above}px`, '--over': `${over}px` }}
       onFocusIn={(e) => {
         if (!(e.target as Element).closest(IN_VIEW)) tucked.value = false;
       }}
@@ -219,17 +242,19 @@ export function LiveView({ compact, returning }: LiveViewProps) {
       {stopped && !compact && <AnalyzerStopped compact={false} />}
       <section class={styles.panel} aria-label="Frames">
         {running ? <CaptureStatus compact={compact} /> : <CaptureEnd />}
-        {stopped && compact && <AnalyzerStopped compact />}
-        <MessageLine text={line.value?.text ?? ''} tone={line.value?.error ? 'error' : 'plain'} />
-        <Notes again={again} compact={compact} />
+        <div class={styles.over} data-over>
+          {stopped && compact && <AnalyzerStopped compact />}
+          <MessageLine text={line.value?.text ?? ''} tone={line.value?.error ? 'error' : 'plain'} />
+          <Notes again={again} compact={compact} />
+          {(running || received > 0) && !stopped && (
+            <div data-filters>
+              <FilterBar compact={compact} />
+            </div>
+          )}
+        </div>
         {(running || received > 0) && (
           <>
-            {!stopped && (
-              <div data-filters>
-                <FilterBar compact={compact} />
-              </div>
-            )}
-            <Frames compact={compact} />
+            <Frames compact={compact} covered={above + over} />
             {!compact && <FrameDetails />}
           </>
         )}

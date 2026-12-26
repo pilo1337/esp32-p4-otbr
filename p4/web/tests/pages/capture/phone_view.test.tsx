@@ -126,18 +126,18 @@ async function capture(count = 6, limits?: typeof SMALL): Promise<void> {
 
 describe('phone_view', () => {
   describe('scrolling the list', () => {
-    /** A finger moves up by `px`, which scrolls down; negative: the other way. */
+    /** A person scrolls down by `px`; negative: up. */
     const swipe = async (px: number) => {
       const grid = list() as HTMLElement;
-      fireEvent.touchStart(grid, { touches: [{ clientY: 400 }] });
-      for (const part of [0.3, 0.6, 1])
-        fireEvent.touchMove(grid, { touches: [{ clientY: 400 - px * part }] });
-      fireEvent.touchEnd(grid, { touches: [] });
+      grid.scrollTop += px;
+      fireEvent.scroll(grid);
       await live.pass(20);
     };
     beforeEach(async () => {
       await live.begin();
       await live.arrive(40);
+      // Away from the end, where it follows.
+      await swipe(-900);
     });
 
     it('down hides what is above the list, up brings it back', async () => {
@@ -150,16 +150,8 @@ describe('phone_view', () => {
       expect(tucked.value).toBe(false);
     });
 
-    it('a finger that hardly moves changes nothing', async () => {
+    it('a small move changes nothing', async () => {
       await swipe(15);
-      expect(tucked.value).toBe(false);
-    });
-
-    it('two fingers change nothing', async () => {
-      const grid = list() as HTMLElement;
-      const at = (y: number) => ({ touches: [{ clientY: y }, { clientY: y + 50 }] });
-      fireEvent.touchStart(grid, at(400));
-      fireEvent.touchMove(grid, at(200));
       expect(tucked.value).toBe(false);
     });
 
@@ -169,6 +161,15 @@ describe('phone_view', () => {
       await swipe(100);
       await live.arrive(10);
       expect(tucked.value).toBe(true);
+    });
+
+    it('new frames change nothing at the end either, where the list follows them', async () => {
+      await swipe(5000);
+      expect(tucked.value).toBe(true);
+      await live.arrive(10);
+      expect(tucked.value).toBe(true);
+      await swipe(-100);
+      expect(tucked.value).toBe(false);
     });
 
     it('the filter that gets the focus brings it back', async () => {
@@ -211,21 +212,10 @@ describe('phone_view', () => {
       act(() => turn(false));
       expect(tucked.value).toBe(false);
       act(() => turn(true));
+      await swipe(-900);
       await swipe(100);
       expect(tucked.value).toBe(true);
       cleanup();
-      expect(tucked.value).toBe(false);
-    });
-  });
-
-  describe('scrolling a list that fits', () => {
-    it('hides nothing', async () => {
-      await live.begin();
-      await live.arrive(3);
-      const grid = list() as HTMLElement;
-      fireEvent.touchStart(grid, { touches: [{ clientY: 400 }] });
-      fireEvent.touchMove(grid, { touches: [{ clientY: 200 }] });
-      await live.pass(20);
       expect(tucked.value).toBe(false);
     });
   });

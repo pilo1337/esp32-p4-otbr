@@ -347,55 +347,110 @@ test.describe('capture', () => {
       expect(server.active()).toBe(true);
     });
 
-    test('scrolling down hides the top bar and the filters, up brings them back, and the rows stay under the finger', async ({
-      page,
-    }) => {
-      await capture(page);
-      const cdp = await page.context().newCDPSession(page);
-      const touch = (type: string, y?: number) =>
-        cdp.send('Input.dispatchTouchEvent', {
-          type: type as 'touchStart',
-          touchPoints: y === undefined ? [] : [{ x: 200, y }],
-        });
-      const swipe = async (from: number, to: number) => {
+    test.describe('scrolling the list', () => {
+      /** Moves a finger from `from` to `to` in 16 ms steps, holds it still if asked to, and lets go. */
+      async function swipe(page: Page, from: number, to: number, hold = true): Promise<void> {
+        const cdp = await page.context().newCDPSession(page);
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: y === undefined ? [] : [{ x: 200, y }],
+          });
         await touch('touchStart', from);
-        for (let i = 1; i <= 10; i++) await touch('touchMove', from + ((to - from) * i) / 10);
-        // Held still, so that the list does not glide on.
-        await page.waitForTimeout(150);
+        for (let i = 1; i <= 12; i++) {
+          await touch('touchMove', from + ((to - from) * i) / 12);
+          await page.waitForTimeout(16);
+        }
+        if (hold) await page.waitForTimeout(150);
         await touch('touchEnd');
-        await page.waitForTimeout(300);
-      };
-      const topOf = async (target: Locator) => (await target.boundingBox())?.y ?? Number.NaN;
-      const heightOf = async (target: Locator) => (await target.boundingBox())?.height ?? 0;
-      const filter = page.getByLabel('Filter');
-      const bar = page.getByRole('banner');
-      const before = await heightOf(list(page));
+        await page.waitForTimeout(hold ? 300 : 1500);
+      }
+      /** Notes where the list and its rows are at every refresh of the screen, until `path()` takes the notes. */
+      async function watch(page: Page): Promise<void> {
+        await page.evaluate(() => {
+          const w = window as unknown as { path: { top: number; height: number; row: number }[] };
+          w.path = [];
+          const tick = () => {
+            const grid = document.querySelector('[role="grid"]') as HTMLElement;
+            const first = grid.querySelector('[role="rowgroup"]') as HTMLElement;
+            const { top, height } = grid.getBoundingClientRect();
+            w.path.push({ top, height, row: first.getBoundingClientRect().top });
+            requestAnimationFrame(tick);
+          };
+          tick();
+        });
+      }
+      const path = (page: Page) =>
+        page.evaluate(() => {
+          const w = window as unknown as { path: { top: number; height: number; row: number }[] };
+          return w.path.splice(0);
+        });
+      const filter = (page: Page) => page.getByLabel('Filter');
+      const back = (page: Page) => page.getByRole('link', { name: 'Back to Overview' });
 
-      // Up first, away from the end of the list.
-      await swipe(400, 780);
-      await expect(filter).toBeInViewport();
-      const row = list(page).getByRole('row').nth(12);
-      const text = await row.textContent();
-      const same = list(page)
-        .getByRole('row')
-        .filter({ hasText: text ?? '' })
-        .first();
-      const at = await topOf(same);
+      test('down hides the top bar and the filters, up brings them back; Stop stays', async ({
+        page,
+      }) => {
+        await capture(page);
+        await swipe(page, 400, 780);
+        await expect(filter(page)).toBeInViewport({ ratio: 1 });
+        await swipe(page, 700, 600);
+        await expect(filter(page)).not.toBeInViewport();
+        await expect(back(page)).not.toBeInViewport();
+        await expect(button(page, 'Stop')).toBeInViewport({ ratio: 1 });
+        await swipe(page, 600, 660);
+        await expect(filter(page)).toBeInViewport({ ratio: 1 });
+        await expect(back(page)).toBeInViewport({ ratio: 1 });
+      });
 
-      await swipe(700, 600);
-      expect(await heightOf(bar)).toBe(0);
-      await expect(filter).not.toBeInViewport();
-      await expect(button(page, 'Stop')).toBeInViewport({ ratio: 1 });
-      expect(await heightOf(list(page))).toBeGreaterThan(before + 180);
-      // It moved with the finger, and not also by the room that was won.
-      expect(Math.abs((await topOf(same)) - (at - 100))).toBeLessThan(25);
+      test('the rows move with the finger only, whatever hides or arrives', async ({ page }) => {
+        await capture(page);
+        for (let i = 0; i < 2; i++) {
+          server.feed(records('thread', 10 * (i + 1)));
+          await page.waitForTimeout(1200);
+        }
+        await swipe(page, 300, 800, false);
+        await watch(page);
+        for (const [from, to] of [
+          [700, 550],
+          [550, 700],
+          [700, 550],
+          [500, 650],
+        ] as const) {
+          server.feed(records('thread', 40));
+          await swipe(page, from, to, false);
+          const seen = await path(page);
+          expect(new Set(seen.map((s) => s.top)).size).toBe(1);
+          expect(new Set(seen.map((s) => s.height)).size).toBe(1);
+          const steps = seen.slice(1).map((s, i) => s.row - (seen[i]?.row ?? s.row));
+          const against = steps.filter((step) => step * (to - from) < 0);
+          expect(against.every((step) => Math.abs(step) < 2)).toBe(true);
+          expect(Math.max(...steps.map(Math.abs))).toBeLessThan(80);
+        }
+      });
 
-      const again = await topOf(same);
-      await swipe(600, 660);
-      await expect(filter).toBeInViewport({ ratio: 1 });
-      expect(await heightOf(bar)).toBeGreaterThan(40);
-      expect(await heightOf(list(page))).toBe(before);
-      expect(Math.abs((await topOf(same)) - (again + 60))).toBeLessThan(25);
+      test('at the top the first frame is below the filters, at the end the last one is in view', async ({
+        page,
+      }) => {
+        await capture(page);
+        const rows = list(page).getByRole('row');
+        await expect(rows.last()).toBeInViewport({ ratio: 0.9 });
+        for (let i = 0; i < 6; i++) await swipe(page, 300, 820, false);
+        const under = (await page.locator('[data-filters]').boundingBox()) ?? { y: 0, height: 0 };
+        const first = await rows.first().boundingBox();
+        expect(first?.y).toBeGreaterThanOrEqual(under.y + under.height - 1);
+        expect(first?.y).toBeLessThan(under.y + under.height + 20);
+      });
+
+      test('the page itself does not scroll', async ({ page }) => {
+        await capture(page);
+        const room = () =>
+          page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+        expect(await room()).toBe(0);
+        await swipe(page, 400, 780);
+        await swipe(page, 700, 500);
+        expect(await room()).toBe(0);
+      });
     });
   });
 

@@ -20,8 +20,14 @@
   margin: 0;
 }
 
+/* On a phone it lies over the list; here it only holds its parts. */
+.over {
+  display: contents;
+}
+
 /* No gap for the line of messages while it is empty. */
-.panel > :not(:first-child, :empty) {
+.panel > :not(:first-child, :empty),
+.over > :not(:empty) {
   margin-top: var(--space-2);
 }
 
@@ -168,7 +174,7 @@
   }
 
   .live {
-    min-height: calc(100dvh - 60px);
+    min-height: calc(100dvh - var(--above));
     margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
   }
 
@@ -186,10 +192,46 @@
     min-height: 44px;
   }
 
+  /*
+   * The list reaches from the row with Stop to the end of the screen, under all that is above it. So that can slide
+   * out of view without a change of the list, whose rows would jump.
+   */
+  .over {
+    position: relative;
+    z-index: 1;
+    /* Its height has the margins of what is in it. */
+    display: flow-root;
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 0 var(--space-3) var(--space-2);
+    border-bottom: 1px solid var(--rule);
+    background: var(--panel);
+  }
+
+  .status,
+  .over {
+    transition: transform 160ms ease-out;
+  }
+
   .status {
     gap: var(--space-2);
     margin: 0 calc(-1 * var(--space-3));
     padding: var(--space-2) var(--space-3);
+  }
+
+  .panel > .over {
+    margin-top: 0;
+  }
+
+  .panel > .frames {
+    margin: calc(-1 * (var(--above) + var(--over))) calc(-1 * var(--space-3)) 0;
+  }
+
+  .live[data-tucked] .status {
+    transform: translateY(calc(-1 * var(--above)));
+  }
+
+  .live[data-tucked] .over {
+    transform: translateY(calc(-1 * (var(--above) + var(--over))));
   }
 
   .info {
@@ -214,32 +256,15 @@
     grid-template-columns: 1fr;
   }
 
-  .frames {
-    margin: 0 calc(-1 * var(--space-3));
-    border-top: 1px solid var(--rule);
-  }
-
-  /* Scrolled down: the list has the screen, with Stop above it. The rest stays within reach of the Tab key. */
-  .live[data-tucked] {
-    min-height: 100dvh;
-  }
-
-  .live[data-tucked] > .panel > :not(.frames, .stopped, [data-stays]) {
-    height: 0;
-    min-height: 0;
-    margin-top: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    border: 0;
-    overflow: clip;
-  }
-
-  .live[data-tucked] > .panel > .frames {
-    margin-top: 0;
-  }
-
   .empty {
-    top: 0;
+    top: calc(var(--above) + var(--over));
     padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status,
+  .over {
+    transition: none;
   }
 }

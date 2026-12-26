@@ -5,7 +5,6 @@ import type { Theme } from '../../src/lib/theme';
 import { TopBar } from '../../src/shell/top_bar';
 import { auth } from '../../src/state/auth';
 import { locked } from '../../src/state/lock';
-import { tucked } from '../../src/state/tucked';
 import { stubDialog } from '../ui/dialog_stub';
 
 const theme: Theme = { choice: signal('system'), effective: signal('light'), cycle: () => {} };
@@ -14,7 +13,6 @@ afterEach(() => {
   cleanup();
   auth.value = null;
   locked.value = false;
-  tucked.value = false;
   vi.unstubAllGlobals();
 });
 
@@ -40,20 +38,6 @@ describe('TopBar', () => {
       expect(screen.queryByRole('link', { name: 'OTBR' })).toBeNull();
       expect(screen.getByRole('heading', { level: 1, name: 'Board' })).toBeTruthy();
       expect(container.querySelector('svg[viewBox="0 0 64 64"]')).toBeNull();
-    });
-  });
-
-  describe('On a page that needs its room', () => {
-    it('is out of view, and comes back when something in it gets the focus', () => {
-      render(<TopBar theme={theme} pageTitle="Packet capture" segments={[]} />);
-      const bar = screen.getByRole('banner');
-      expect(bar.hasAttribute('data-tucked')).toBe(false);
-      act(() => {
-        tucked.value = true;
-      });
-      expect(bar.hasAttribute('data-tucked')).toBe(true);
-      act(() => screen.getByRole('link', { name: 'Back to Overview' }).focus());
-      expect(bar.hasAttribute('data-tucked')).toBe(false);
     });
   });
 
