@@ -1,12 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceStatus } from '../../../src/api/types';
+import { captureDecode, resetDecode } from '../../../src/pages/capture/capture_decode';
 import { CapturePage } from '../../../src/pages/capture/capture_page';
+import {
+  captureSession,
+  type Phase,
+  resetSession,
+} from '../../../src/pages/capture/capture_session';
 import { captureState } from '../../../src/pages/capture/capture_state';
 import { hrefFor } from '../../../src/shell/nav';
 import { auth } from '../../../src/state/auth';
 import { lastAnswerAt, status } from '../../../src/state/board';
+import { leave } from '../../../src/state/leave';
 import { holdOperation } from '../../../src/state/operation';
+import { stubDialog } from '../../ui/dialog_stub';
 import { STATUS } from '../overview/fixtures';
 
 const ACTIVE: DeviceStatus = {
@@ -294,6 +302,84 @@ describe('CapturePage', () => {
       expect(screen.getByRole('link', { name: 'Open Radios' }).getAttribute('href')).toBe(
         hrefFor('radios'),
       );
+    });
+  });
+
+  describe('leaving is asked', () => {
+    const during = (phase: Phase, held: number, unsaved = true) => {
+      captureSession.phase.value = phase;
+      captureSession.unsaved.value = unsaved;
+      captureDecode.counts.value = { ...captureDecode.counts.peek(), held };
+    };
+    const go = vi.fn();
+    const ask = async () => {
+      await act(async () => leave(go));
+      return screen.queryByRole('dialog');
+    };
+    beforeEach(() => {
+      stubDialog();
+      go.mockClear();
+    });
+    afterEach(() => {
+      resetSession();
+      resetDecode();
+    });
+
+    it.each([
+      [
+        'capturing',
+        4310,
+        'Stop the capture?',
+        'Leaving this page stops the capture and discards its 4,310 frames.',
+      ],
+      [
+        'capturing',
+        1,
+        'Stop the capture?',
+        'Leaving this page stops the capture and discards its 1 frame.',
+      ],
+      ['capturing', 0, 'Stop the capture?', 'Leaving this page stops the capture.'],
+      ['starting', 0, 'Stop the capture?', 'Leaving this page stops the capture.'],
+      ['ended', 4310, 'Leave without saving?', 'The 4,310 frames on this page are not saved.'],
+      ['ended', 1, 'Leave without saving?', 'The 1 frame on this page is not saved.'],
+    ] as const)('while %s with %i frames says "%s"', async (phase, held, title, text) => {
+      during(phase, held, held > 0);
+      await open();
+      const dialog = (await ask()) as HTMLElement;
+      expect(within(dialog).getByRole('heading').textContent).toBe(title);
+      expect(within(dialog).getByText(text)).toBeTruthy();
+      // The browser gives focus to the first button.
+      const names = within(dialog)
+        .getAllByRole('button')
+        .map((b) => b.textContent);
+      expect(names).toEqual(['Stay', 'Leave and discard']);
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it('"Stay" closes it, "Leave and discard" goes', async () => {
+      during('capturing', 5);
+      await open();
+      await ask();
+      fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+      await settle();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(captureSession.phase.value).toBe('capturing');
+      await ask();
+      fireEvent.click(screen.getByRole('button', { name: 'Leave and discard' }));
+      await settle();
+      expect(go).toHaveBeenCalledTimes(1);
+      expect(captureSession.phase.value).toBe('none');
+    });
+
+    it.each([
+      ['none', 0, false],
+      ['ended', 5, false],
+      ['ended', 0, true],
+    ] as const)('not while %s with %i frames, unsaved: %s', async (phase, held, unsaved) => {
+      during(phase, held, unsaved);
+      await open();
+      expect(await ask()).toBeNull();
+      expect(go).toHaveBeenCalledTimes(1);
     });
   });
 });

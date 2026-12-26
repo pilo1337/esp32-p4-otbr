@@ -3,7 +3,6 @@ import { CAPTURE_KEYS } from '../../../src/lib/capture_storage';
 import type { Store } from '../../../src/lib/nicknames';
 import {
   addKey,
-  forgetRemembered,
   keyFiles,
   type NetworkKey,
   parseThreadKey,
@@ -277,22 +276,6 @@ describe('keys', () => {
           good,
         ]);
         expect(readRemembered(store).map((k) => k.name)).toEqual(['Lab']);
-      });
-    });
-  });
-
-  describe('forgetRemembered', () => {
-    describe('On remembered keys', () => {
-      it('removes the storage entry', () => {
-        const { store, map } = memoryStore();
-        added([], { remember: true }, store);
-        forgetRemembered(store);
-        expect(map.size).toBe(0);
-      });
-    });
-    describe('On a storage that throws', () => {
-      it('does not throw', () => {
-        expect(() => forgetRemembered(denied)).not.toThrow();
       });
     });
   });

@@ -129,14 +129,6 @@ export function readRemembered(store: Store): NetworkKey[] {
   }));
 }
 
-export function forgetRemembered(store: Store): void {
-  try {
-    store?.removeItem(CAPTURE_KEYS);
-  } catch {
-    // A browser without storage remembers nothing.
-  }
-}
-
 const withColons = (hex: string) => (hex.match(/../g) ?? []).join(':');
 
 /** Wireshark's two key tables. They hold no name a person typed: only checked hex and our own words get in. */

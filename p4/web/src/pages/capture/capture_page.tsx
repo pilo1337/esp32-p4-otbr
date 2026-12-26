@@ -13,6 +13,7 @@ import { Row } from '../../ui/row';
 import { Segmented } from '../../ui/segmented';
 import styles from './capture_page.module.css';
 import { captureStarted, captureState, showError, stopCapture } from './capture_state';
+import { LeaveDialog } from './leave_dialog';
 import { activeView, captureUrl, LENGTHS, liveCommand, startBlock, threadNotice } from './logic';
 
 const LENGTH_TEXT: Record<number, string> = { 30: '30 s', 60: '1 min', 600: '10 min', 3600: '1 h' };
@@ -78,6 +79,7 @@ export function CapturePage() {
 
   return (
     <div class={styles.page}>
+      <LeaveDialog />
       <h1 class={styles.title}>Packet capture</h1>
       <p class={styles.lead}>
         Records the 802.15.4 frames on one channel into a pcap file you can open in Wireshark.
