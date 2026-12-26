@@ -347,7 +347,39 @@ test.describe('capture', () => {
       expect(server.active()).toBe(true);
     });
 
+    test('with a mouse, which cannot swipe, every quick filter is in view', async ({ page }) => {
+      await capture(page);
+      for (const name of ['Hide acks', 'CoAP', 'DNS', 'Not decrypted'])
+        await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    });
+
+    test.describe('touch', () => {
+      test.use({ hasTouch: true, isMobile: true });
+
+      test('the quick filters are one row, which a finger scrolls to its end', async ({ page }) => {
+        await capture(page);
+        const last = button(page, 'Not decrypted');
+        await expect(last).not.toBeInViewport({ ratio: 1 });
+        const y = ((await last.boundingBox())?.y ?? 0) + 15;
+        const cdp = await page.context().newCDPSession(page);
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+          cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: x === undefined ? [] : [{ x, y }],
+          });
+        await touch('touchStart', 340);
+        for (let x = 320; x >= 60; x -= 20) {
+          await touch('touchMove', x);
+          await page.waitForTimeout(16);
+        }
+        await touch('touchEnd');
+        await expect(last).toBeInViewport({ ratio: 1 });
+      });
+    });
+
     test.describe('scrolling the list', () => {
+      test.use({ hasTouch: true, isMobile: true });
+
       /** Moves a finger from `from` to `to` in 16 ms steps, holds it still if asked to, and lets go. */
       async function swipe(page: Page, from: number, to: number, hold = true): Promise<void> {
         const cdp = await page.context().newCDPSession(page);

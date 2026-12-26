@@ -143,7 +143,8 @@ The error takes the place of the load button. The form, the keys and the rest of
 
 **On a phone** (below 700 px, the width the UI already uses) nothing is missing, it is only arranged differently:
 
-- The list shows two lines per frame. All quick filters sit in a row that scrolls sideways.
+- The list shows two lines per frame. All quick filters sit in a row that scrolls sideways. With a mouse, as in a narrow
+  window, they wrap instead.
 - Scrolling the list down hides the top bar, the notes and the filters, so the list has the screen; scrolling up brings
   them back (asked for 2026-12-26). The row with Stop stays. They slide over the list, whose place
   and size never change: a first version gave the list their room, and its rows jumped under the finger. Only a person's

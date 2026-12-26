@@ -92,3 +92,10 @@
 .compact .count {
   margin-left: 0;
 }
+
+/* A mouse cannot swipe: all of them in view instead. */
+@media (hover: hover) and (pointer: fine) {
+  .compact .quick {
+    flex-wrap: wrap;
+  }
+}

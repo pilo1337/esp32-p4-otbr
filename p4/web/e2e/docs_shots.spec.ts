@@ -77,6 +77,13 @@ const MARGIN = 12;
 const SIZES = {
   wide: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 },
+  /** A phone with a finger, for what looks different with a mouse. */
+  phoneTouch: {
+    viewport: { width: 375, height: 812 },
+    deviceScaleFactor: 1,
+    hasTouch: true,
+    isMobile: true,
+  },
   /** A phone tall enough for page search to list every page (the list is at most half the screen high). */
   phoneTall: { viewport: { width: 375, height: 1400 }, deviceScaleFactor: 1 },
   home: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25 },
@@ -735,7 +742,7 @@ const SHOTS: Shot[] = [
   {
     file: 'capture-phone.png',
     route: '/ui/capture',
-    size: 'phone',
+    size: 'phoneTouch',
     stub: captureLive,
     streams: true,
     open: startCapture,
