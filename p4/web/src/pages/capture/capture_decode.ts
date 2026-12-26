@@ -1,0 +1,497 @@
+// What the page shows of the frames: it gives them to the analyzer as they arrive and asks it for the rows, counts and
+// fields. The analyzer takes one request at a time, so everything here is a job, and one job runs at a time. A job
+// works out the analyzer's frame numbers when it starts, and turns its answer into the capture's before the next.
+
+import { batch, signal } from '@preact/signals';
+import { monotonicMs } from '../../lib/clock';
+import { type Analyzer, AnalyzerStopped } from './analyzer_client';
+import type { FrameRow } from './analyzer_types';
+import { currentCapture, onAnalyzer, onCapture, onFrames, reportStopped } from './capture_session';
+import { composeFilter, DEFAULT_QUICK, type QuickFilter } from './filters';
+import { type FrameView, frameView, translateText } from './frame_refs';
+import type { FrameWindow } from './frame_window';
+
+/** `number` and `time` count from the start of the capture. */
+export type ListRow = Omit<FrameRow, 'number'> & {
+  number: number;
+  time: number;
+  withheld: boolean;
+};
+export type Selected = {
+  number: number;
+  /** Null until it is decoded. */
+  view: FrameView | null;
+  /** It has left the page. */
+  gone: boolean;
+  /** The analyzer stopped on it. */
+  failed: boolean;
+  /** Its place among the matching frames, from 0; null while unknown, and when the filter hides it. */
+  index: number | null;
+  hasPrevious: boolean;
+  hasNext: boolean;
+};
+
+const NO_COUNTS = {
+  received: 0,
+  held: 0,
+  gone: 0,
+  matched: 0,
+  notDecrypted: 0,
+  undecoded: 0,
+  withheld: 0,
+};
+type Rows = {
+  /** The place of the first item among the matching frames, from 0. */
+  from: number;
+  items: ListRow[];
+  /** Places a frame has moved in all, when frames before it left or a filter changed. The list scrolls by it. */
+  moved: number;
+};
+
+export const captureDecode = {
+  counts: signal(NO_COUNTS),
+  rows: signal<Rows>({ from: 0, items: [], moved: 0 }),
+  selected: signal<Selected | null>(null),
+  /** As typed; it applies when it is valid. */
+  filterText: signal(''),
+  filterProblem: signal<string | null>(null),
+  quick: signal<ReadonlySet<QuickFilter>>(DEFAULT_QUICK),
+  following: signal(true),
+};
+const { counts, rows, selected, filterText, filterProblem, quick, following } = captureDecode;
+
+const MIN_PERIOD_MS = 1000;
+/** An opening may take this part of the time: the analyzer is free for the person in between. */
+const DUTY = 4;
+const FIRST_ROWS = 40;
+
+/** The analyzer or the capture was replaced while a request ran: its answer is about something else. */
+class Superseded extends Error {}
+
+let analyzer: Analyzer | null = null;
+let window: FrameWindow | null = null;
+/** The analyzer whose jobs run now. */
+let working: Analyzer | null = null;
+
+/** Whether the analyzer has this capture's file. */
+let loaded = false;
+/** The capture's number of the last frame that was opened without trouble. */
+let decodedUpTo = 0;
+/** Monotonic ms. */
+let nextOpeningAt = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+/** The filters the rows shown were made with. */
+let applied: { typed: string; quick: ReadonlySet<QuickFilter> };
+/** The rows the list wants, in the numbering of the rows shown. `asked` goes up with every wish. */
+let wanted = { from: 0, count: FIRST_ROWS, asked: 0 };
+/** How far that numbering is behind: rows that left since. */
+let shift = 0;
+/** The frame that must stay in its place although other frames match now. */
+let anchor: number | null = null;
+/** Where the selected frame is among the matching ones. */
+let place: { before: number; matches: boolean } | null = null;
+/** Frames the analyzer stopped on: only a person asks for them again. */
+let failed = new Set<number>();
+
+let filterWaits = false;
+let rowsWait = false;
+let fieldsWait = false;
+let steps = 0;
+
+const and = (filter: string, more: string) => (filter ? `${filter} && ${more}` : more);
+const appliedFilter = (w: FrameWindow) => composeFilter(applied.typed, applied.quick, w.teaching);
+/** The records at the start of the analyzer's file that were opened without trouble. */
+const decodedRecords = (w: FrameWindow) => w.teaching + Math.max(0, decodedUpTo - w.gone);
+
+/** Asks the analyzer, and gives up the job when it or the capture was replaced meanwhile. */
+async function ask<T>(a: Analyzer, w: FrameWindow | null, answer: Promise<T>): Promise<T> {
+  const value = await answer;
+  if (analyzer !== a || window !== w) throw new Superseded();
+  return value;
+}
+
+function updateCounts(more: { matched?: number; notDecrypted?: number } = {}): void {
+  const w = window;
+  if (!w) {
+    counts.value = NO_COUNTS;
+    return;
+  }
+  counts.value = {
+    ...counts.peek(),
+    ...more,
+    received: w.received,
+    held: w.held,
+    gone: w.gone,
+    undecoded: w.received - Math.max(decodedUpTo, w.gone),
+    withheld: w.withheld,
+  };
+  updateSelected();
+}
+
+function updateSelected(): void {
+  const now = selected.peek();
+  if (!now) return;
+  const gone = window?.analyzerNumber(now.number) == null;
+  if (gone) place = { before: 0, matches: false };
+  const { matched } = counts.peek();
+  const index = place?.matches ? place.before : null;
+  const hasPrevious = place !== null && place.before > 0;
+  const hasNext = place !== null && place.before + (place.matches ? 1 : 0) < matched;
+  if (
+    gone !== now.gone ||
+    index !== now.index ||
+    hasPrevious !== now.hasPrevious ||
+    hasNext !== now.hasNext
+  )
+    selected.value = { ...now, gone, index, hasPrevious, hasNext };
+}
+
+// --- jobs ---
+
+type Job = (a: Analyzer) => Promise<void>;
+
+function nextJob(): Job | null {
+  // First, so that a filter that stops the analyzer can be cleared before the next one opens the file.
+  if (filterWaits) return applyFilter;
+  const w = window;
+  if (!w || w.received === 0) return null;
+  if (!loaded || decodedUpTo < w.received) {
+    const wait = loaded ? nextOpeningAt - monotonicMs() : 0;
+    if (wait <= 0) return (a) => open(a, w);
+    clearTimeout(timer);
+    timer = setTimeout(work, wait);
+  }
+  if (!loaded) return null;
+  if (rowsWait) return (a) => askRows(a, w);
+  const now = selected.peek();
+  if (!now) return null;
+  if (!place) return (a) => locate(a, w, now.number);
+  if (steps !== 0) return (a) => step(a, w, now.number);
+  if (fieldsWait) return (a) => askFields(a, w, now.number);
+  return null;
+}
+
+async function runJobs(a: Analyzer): Promise<void> {
+  try {
+    while (analyzer === a) {
+      const job = nextJob();
+      if (!job) return;
+      try {
+        await job(a);
+      } catch (e) {
+        if (e instanceof Superseded) continue;
+        if (!(e instanceof AnalyzerStopped)) throw e;
+        if (analyzer !== a) return;
+        reportStopped(a, e);
+        updateCounts();
+        return;
+      }
+    }
+  } finally {
+    if (working === a) working = null;
+  }
+}
+
+/** Runs what waits, unless that is already under way. */
+function work(): void {
+  if (!analyzer || working === analyzer) return;
+  working = analyzer;
+  void runJobs(analyzer);
+}
+
+const applyFilter: Job = async (a) => {
+  filterWaits = false;
+  const typed = filterText.peek().trim();
+  const problem = typed ? await ask(a, window, a.checkFilter(typed)) : null;
+  // Typed on meanwhile: the next job is about that.
+  if (filterText.peek().trim() !== typed) return;
+  filterProblem.value = problem;
+  applied = { typed: problem === null ? typed : applied.typed, quick: quick.peek() };
+  holdRows();
+  place = null;
+  rowsWait = true;
+};
+
+/** Other frames may match from now on: the first row shown keeps its place. */
+function holdRows(): void {
+  anchor ??= rows.peek().items[0]?.number ?? null;
+}
+
+async function open(a: Analyzer, w: FrameWindow): Promise<void> {
+  const began = monotonicMs();
+  const good = decodedRecords(w);
+  try {
+    const upTo = w.received;
+    if (loaded) await ask(a, w, a.append(w.recordsAfter(good)));
+    else await ask(a, w, a.replace(w.analyzerFile()));
+    const next = w.needsTrim ? await trim(a, w) : upTo;
+    loaded = true;
+    const filter = composeFilter('', new Set(['not_decrypted']), w.teaching);
+    const { matched } = await ask(a, w, a.rows(filter, 0, 0));
+    await askRows(a, w, { notDecrypted: matched, decoded: next });
+  } catch (e) {
+    if (e instanceof AnalyzerStopped && e.cause !== 'closed' && window === w)
+      w.withhold(decodedRecords(w));
+    throw e;
+  }
+  nextOpeningAt = began + Math.max(MIN_PERIOD_MS, DUTY * (monotonicMs() - began));
+}
+
+/** Lets the oldest frames leave. Gives the capture's number of the last frame in the analyzer's new file. */
+async function trim(a: Analyzer, w: FrameWindow): Promise<number> {
+  const last = w.leavingUpTo;
+  const leaving = await ask(a, w, a.rows(and(appliedFilter(w), `frame.number <= ${last}`), 0, 0));
+  const origins = await ask(a, w, a.origins(last));
+  w.trim(last, origins);
+  shift -= leaving.matched;
+  if (place) place = { ...place, before: Math.max(0, place.before - leaving.matched) };
+  const received = w.received;
+  await ask(a, w, a.replace(w.analyzerFile()));
+  return received;
+}
+
+/** Shows the rows the list wants. `opening`: what the opening it belongs to found out. */
+async function askRows(
+  a: Analyzer,
+  w: FrameWindow,
+  opening: { notDecrypted?: number; decoded?: number } = {},
+): Promise<void> {
+  const filter = appliedFilter(w);
+  const { asked, count } = wanted;
+  const follow = following.peek();
+  if (anchor !== null) {
+    const number = w.analyzerNumber(anchor);
+    const before =
+      number === null || follow
+        ? 0
+        : (await ask(a, w, a.rows(and(filter, `frame.number < ${number}`), 0, 0))).matched;
+    shift = before - rows.peek().from;
+    anchor = null;
+  }
+  const from = follow ? 'end' : Math.max(0, wanted.from + shift);
+  let answer = await ask(a, w, a.rows(filter, from, count));
+  if (answer.rows.length === 0 && answer.matched > 0 && count > 0)
+    answer = await ask(a, w, a.rows(filter, 'end', count));
+
+  const toCapture = (n: number) => w.captureNumber(n);
+  batch(() => {
+    decodedUpTo = opening.decoded ?? decodedUpTo;
+    rows.value = {
+      from: answer.from,
+      items: answer.rows.map((row) => ({
+        ...row,
+        number: toCapture(row.number),
+        time: w.timeOf(row.number),
+        info: translateText(row.info, toCapture),
+        withheld: w.isWithheld(toCapture(row.number)),
+      })),
+      moved: rows.peek().moved + shift,
+    };
+    rowsWait = wanted.asked !== asked;
+    wanted.from = rowsWait ? Math.max(0, wanted.from + shift) : answer.from;
+    shift = 0;
+    const { notDecrypted } = opening;
+    updateCounts({
+      matched: answer.matched,
+      ...(notDecrypted === undefined ? {} : { notDecrypted }),
+    });
+  });
+}
+
+/** Finds the place of the selected frame among the matching ones. */
+async function locate(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
+  const number = w.analyzerNumber(captureNumber);
+  const { from, items } = rows.peek();
+  const shown = items.findIndex((row) => row.number === captureNumber);
+  let found = { before: 0, matches: false };
+  if (shown >= 0) {
+    found = { before: from + shown, matches: true };
+  } else if (number !== null) {
+    const filter = and(appliedFilter(w), `frame.number <= ${number}`);
+    const answer = await ask(a, w, a.rows(filter, 'end', 1));
+    const matches = answer.rows[0]?.number === number;
+    found = { before: answer.matched - (matches ? 1 : 0), matches };
+  }
+  if (selected.peek()?.number !== captureNumber) return;
+  place = found;
+  updateSelected();
+}
+
+async function step(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
+  const by = steps;
+  steps = 0;
+  const { before, matches } = place ?? { before: 0, matches: false };
+  const last = counts.peek().matched - 1;
+  const next = before + (matches ? 1 : 0);
+  if (by > 0 ? next > last : before === 0) return;
+  const index = by > 0 ? Math.min(last, next + by - 1) : Math.max(0, before + by);
+  const answer = await ask(a, w, a.rows(appliedFilter(w), index, 1));
+  const row = answer.rows[0];
+  // Another frame was selected meanwhile.
+  if (!row || selected.peek()?.number !== captureNumber) return;
+  select(w.captureNumber(row.number), { before: index, matches: true });
+}
+
+async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
+  fieldsWait = false;
+  const number = w.analyzerNumber(captureNumber);
+  if (number === null || failed.has(captureNumber)) return;
+  const still = () => selected.peek()?.number === captureNumber;
+  try {
+    const detail = await ask(a, w, a.frame(number));
+    const now = selected.peek();
+    if (now && still()) selected.value = { ...now, view: frameView(detail, w) };
+  } catch (e) {
+    if (e instanceof AnalyzerStopped && e.cause !== 'closed') {
+      failed.add(captureNumber);
+      const now = selected.peek();
+      if (now && still()) selected.value = { ...now, failed: true };
+    }
+    throw e;
+  }
+}
+
+// --- what a person does ---
+
+/** Applies this display filter, when Wireshark accepts it. */
+export function setFilter(text: string): void {
+  filterText.value = text;
+  filterWaits = true;
+  work();
+}
+
+function setQuick(next: ReadonlySet<QuickFilter>): void {
+  quick.value = next;
+  filterWaits = true;
+  work();
+}
+
+export function toggleQuick(id: QuickFilter): void {
+  const next = new Set(quick.peek());
+  if (!next.delete(id)) next.add(id);
+  setQuick(next);
+}
+
+export function showNotDecrypted(): void {
+  filterText.value = '';
+  setQuick(new Set(['not_decrypted']));
+}
+
+/** Shows every frame. */
+export function clearFilters(): void {
+  filterText.value = '';
+  setQuick(new Set());
+}
+
+function want(from: number, count: number): void {
+  wanted = { from, count, asked: wanted.asked + 1 };
+  rowsWait = true;
+  work();
+}
+
+/** The rows in view, from this place among the matching frames on. While it follows, they are the last `count`. */
+export function showRows(from: number, count: number): void {
+  want(from, count);
+}
+
+export function setFollowing(on: boolean): void {
+  if (on === following.peek()) return;
+  following.value = on;
+  want(rows.peek().from, wanted.count);
+}
+
+function select(number: number, at: typeof place): void {
+  place = at;
+  fieldsWait = true;
+  selected.value = {
+    number,
+    view: null,
+    gone: false,
+    failed: failed.has(number),
+    index: null,
+    hasPrevious: false,
+    hasNext: false,
+  };
+  updateSelected();
+}
+
+/** Selects a frame by its number in the capture, also one the filter hides. */
+export function selectFrame(number: number): void {
+  if (window?.analyzerNumber(number) == null) return;
+  setFollowing(false);
+  failed.delete(number);
+  steps = 0;
+  select(number, null);
+  work();
+}
+
+/** Selects the matching frame this many places after the selected one, or before; at most the last or first. */
+export function selectNeighbour(by: number): void {
+  if (!selected.peek()) return;
+  steps += by;
+  work();
+}
+
+// --- what the session does ---
+
+function framesArrived(): void {
+  // Frames leave here only while the analyzer is stopped: nobody can say how many of them matched.
+  const goneBefore = counts.peek().gone;
+  if (window && !analyzer && window.gone !== goneBefore) holdRows();
+  updateCounts();
+  work();
+}
+
+function analyzerChanged(next: Analyzer | null): void {
+  analyzer = next;
+  loaded = false;
+  nextOpeningAt = 0;
+  if (!next) return;
+  // With other keys other frames can match, and the selected one can hold more.
+  holdRows();
+  place = null;
+  fieldsWait = true;
+  work();
+}
+
+function captureChanged(): void {
+  window = currentCapture()?.window ?? null;
+  clearTimeout(timer);
+  loaded = false;
+  decodedUpTo = 0;
+  nextOpeningAt = 0;
+  wanted = { from: 0, count: wanted.count, asked: wanted.asked + 1 };
+  shift = 0;
+  anchor = null;
+  place = null;
+  failed = new Set();
+  rowsWait = false;
+  fieldsWait = false;
+  steps = 0;
+  batch(() => {
+    rows.value = { from: 0, items: [], moved: 0 };
+    selected.value = null;
+    following.value = true;
+    counts.value = NO_COUNTS;
+    updateCounts();
+  });
+  work();
+}
+
+/** As after a reload of the page. */
+export function resetDecode(): void {
+  analyzer = null;
+  working = null;
+  wanted = { from: 0, count: FIRST_ROWS, asked: 0 };
+  filterWaits = false;
+  filterText.value = '';
+  filterProblem.value = null;
+  quick.value = DEFAULT_QUICK;
+  applied = { typed: '', quick: DEFAULT_QUICK };
+  onFrames(framesArrived);
+  onAnalyzer(analyzerChanged);
+  onCapture(captureChanged);
+  captureChanged();
+}
+resetDecode();

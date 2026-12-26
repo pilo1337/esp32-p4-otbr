@@ -1,0 +1,830 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Analyzer, AnalyzerStopped } from '../../../src/pages/capture/analyzer_client';
+import {
+  clearFilters,
+  captureDecode as decode,
+  resetDecode,
+  selectFrame,
+  selectNeighbour,
+  setFilter,
+  setFollowing,
+  showNotDecrypted,
+  showRows,
+  toggleQuick,
+} from '../../../src/pages/capture/capture_decode';
+import { DEFAULT_QUICK } from '../../../src/pages/capture/filters';
+import { FrameWindow } from '../../../src/pages/capture/frame_window';
+import {
+  ACK,
+  CONTROL,
+  type FakeAnalyzer,
+  fakeAnalyzer,
+  fakeRecord,
+  UNREADABLE,
+} from './fake_analyzer';
+
+// The session, reduced to its hooks: what it holds is set by the test.
+const session = vi.hoisted(() => ({
+  window: null as unknown,
+  running: null as unknown,
+  frames: () => {},
+  analyzer: (_: unknown) => {},
+  capture: () => {},
+  stops: [] as unknown[],
+}));
+vi.mock('../../../src/pages/capture/capture_session', () => ({
+  onFrames: (hook: () => void) => {
+    session.frames = hook;
+  },
+  onAnalyzer: (hook: (a: unknown) => void) => {
+    session.analyzer = hook;
+  },
+  onCapture: (hook: () => void) => {
+    session.capture = hook;
+  },
+  currentCapture: () => session.window && { window: session.window, analyzer: session.running },
+  reportStopped: (analyzer: Analyzer, error: AnalyzerStopped) => {
+    if (analyzer !== session.running) return;
+    session.stops.push(error.cause);
+    use(null);
+  },
+}));
+
+let window: FrameWindow;
+let analyzer: FakeAnalyzer;
+let lastId: number;
+
+function use(next: FakeAnalyzer | null): void {
+  session.running = next;
+  session.analyzer(next);
+}
+/** Another analyzer takes the place of the last one, as after "Restart analyzer" or for new keys. */
+function restart(set: Partial<FakeAnalyzer> = {}): void {
+  (session.running as FakeAnalyzer | null)?.stop();
+  use(null);
+  analyzer = Object.assign(fakeAnalyzer(), { teachers: analyzer.teachers }, set);
+  use(analyzer);
+}
+function begin(limits = { keep: 10, trimAt: 15, stoppedMax: 30 }): void {
+  window = new FrameWindow(new Uint8Array(24), limits);
+  session.window = window;
+  lastId = 0;
+  session.capture();
+}
+/** Frames arrive, in one piece. */
+function arrive(count: number, flags = 0): void {
+  window.add(Array.from({ length: count }, () => fakeRecord(++lastId, flags)));
+  if (!session.running) window.trimStopped();
+  session.frames();
+}
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** Long enough for the next opening. */
+const opened = () => pass(1000);
+const shown = () => decode.rows.value.items.map((row) => row.number);
+const asked = (word: string) => analyzer.log.filter((request) => request.startsWith(`${word} `));
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  session.stops = [];
+  session.window = null;
+  session.running = null;
+  resetDecode();
+  analyzer = fakeAnalyzer();
+  use(analyzer);
+  begin();
+});
+afterEach(() => {
+  session.window = null;
+  use(null);
+  resetDecode();
+  vi.useRealTimers();
+});
+
+describe('capture_decode', () => {
+  describe('openings', () => {
+    describe('Frames arrive', () => {
+      it('opens the first at once, and then at most once a second', async () => {
+        arrive(2);
+        await pass(0);
+        expect(shown()).toEqual([1, 2]);
+        for (let i = 0; i < 9; i++) {
+          arrive(1);
+          await pass(100);
+        }
+        expect(analyzer.log.filter((r) => /^(replace|append)/.test(r))).toEqual(['replace 2']);
+        await pass(100);
+        expect(asked('append')).toEqual(['append 9']);
+        expect(decode.counts.value).toEqual({
+          received: 11,
+          held: 11,
+          gone: 0,
+          matched: 11,
+          notDecrypted: 0,
+          undecoded: 0,
+          withheld: 0,
+        });
+      });
+
+      it('counts them before they are decoded', async () => {
+        arrive(2);
+        await pass(0);
+        arrive(3);
+        expect(decode.counts.value).toMatchObject({ received: 5, held: 5, undecoded: 3 });
+      });
+
+      it('waits 4 times the last opening time when that is longer', async () => {
+        analyzer.takes = { replace: 500, append: 500 };
+        arrive(1);
+        await pass(500);
+        arrive(1);
+        await pass(1400);
+        expect(asked('append')).toEqual([]);
+        await pass(200);
+        expect(asked('append')).toEqual(['append 1']);
+      });
+
+      it('counts the frames that are not decrypted, whatever the filter', async () => {
+        setFilter('every 5');
+        arrive(3);
+        arrive(2, UNREADABLE);
+        await pass(0);
+        expect(decode.counts.value).toMatchObject({ matched: 1, notDecrypted: 2 });
+      });
+
+      it("shows the capture's time", async () => {
+        arrive(3);
+        await pass(0);
+        expect(decode.rows.value.items.map((row) => row.time)).toEqual([0, 1, 2]);
+      });
+
+      it('keeps the selected frame', async () => {
+        arrive(3);
+        await pass(0);
+        selectFrame(2);
+        await pass(0);
+        const { view } = decode.selected.value ?? {};
+        expect(decode.selected.value).toMatchObject({ number: 2, hasNext: true });
+        arrive(3);
+        await opened();
+        expect(decode.selected.value?.number).toBe(2);
+        expect(decode.selected.value?.view).toBe(view);
+        expect(asked('frame')).toEqual(['frame 2']);
+      });
+    });
+
+    describe('Timers stood still for minutes', () => {
+      it('opens once', async () => {
+        arrive(1);
+        await pass(0);
+        for (let i = 0; i < 5; i++) arrive(1);
+        vi.setSystemTime(Date.now() + 300_000);
+        await opened();
+        await opened();
+        expect(asked('append')).toEqual(['append 5']);
+      });
+    });
+
+    describe('Capture ended', () => {
+      it('decodes the last frames', async () => {
+        arrive(1);
+        await pass(0);
+        arrive(2);
+        await opened();
+        expect(shown()).toEqual([1, 2, 3]);
+        await pass(60_000);
+        expect(asked('append')).toEqual(['append 2']);
+      });
+    });
+
+    describe('New capture', () => {
+      it('starts counts, rows and selection over', async () => {
+        arrive(3);
+        await pass(0);
+        selectFrame(2);
+        await pass(0);
+        session.window = null;
+        session.capture();
+        expect(decode.rows.value.items).toEqual([]);
+        expect(decode.selected.value).toBeNull();
+        expect(decode.following.value).toBe(true);
+        expect(decode.counts.value).toMatchObject({ received: 0, held: 0, matched: 0 });
+      });
+
+      it('gives the analyzer a file without the old frames', async () => {
+        arrive(3);
+        await pass(0);
+        begin();
+        lastId = 100;
+        arrive(2);
+        await pass(0);
+        expect(analyzer.ids()).toEqual([101, 102]);
+        expect(shown()).toEqual([1, 2]);
+      });
+
+      it('drops an answer about the old frames', async () => {
+        analyzer.takes = { rows: 100 };
+        arrive(3);
+        await pass(50);
+        begin();
+        await pass(900);
+        expect(decode.rows.value.items).toEqual([]);
+        expect(decode.counts.value).toMatchObject({ received: 0, matched: 0 });
+        arrive(1);
+        await pass(1000);
+        expect(shown()).toEqual([1]);
+      });
+    });
+  });
+
+  describe('trimming', () => {
+    /** 14 frames, then the 15th that makes the window let 5 leave. */
+    const fill = async (before: () => void | Promise<void> = () => {}) => {
+      arrive(14);
+      await pass(0);
+      await before();
+      arrive(1);
+      await opened();
+    };
+
+    describe('Window is full', () => {
+      it('asks for the origins, then gives the analyzer the new file', async () => {
+        analyzer.teachers = [2, 4];
+        await fill();
+        expect(asked('origins')).toEqual(['origins 5']);
+        expect(asked('replace')).toEqual(['replace 14', 'replace 12']);
+        expect(analyzer.ids()).toEqual([2, 4, ...range(6, 15)]);
+      });
+
+      it('reports how many frames have left, and counts no hidden one', async () => {
+        analyzer.teachers = [2, 4];
+        await fill();
+        expect(decode.counts.value).toEqual({
+          received: 15,
+          held: 10,
+          gone: 5,
+          matched: 10,
+          notDecrypted: 0,
+          undecoded: 0,
+          withheld: 0,
+        });
+      });
+
+      it("gives numbers, times and texts in the capture's numbers", async () => {
+        analyzer.teachers = [2];
+        await fill();
+        const [first] = decode.rows.value.items;
+        expect(first).toMatchObject({ number: 6, time: 5, source: '6', info: 'Reassembled in #6' });
+      });
+
+      it('appends only new frames afterwards', async () => {
+        await fill();
+        arrive(2);
+        await opened();
+        expect(asked('append').at(-1)).toBe('append 2');
+        expect(analyzer.ids()).toEqual(range(6, 17));
+      });
+
+      it('keeps frames that arrive meanwhile for the next opening', async () => {
+        arrive(14);
+        await pass(0);
+        analyzer.takes = { origins: 100 };
+        arrive(1);
+        await pass(1050);
+        expect(analyzer.log.at(-1)).toBe('origins 5');
+        arrive(3);
+        await pass(5000);
+        expect(analyzer.ids()).toEqual(range(6, 18));
+        expect(decode.counts.value).toMatchObject({ gone: 5, undecoded: 0 });
+      });
+    });
+
+    describe('Following', () => {
+      it('shows the last matching rows', async () => {
+        showRows(0, 4);
+        await fill();
+        expect(shown()).toEqual([12, 13, 14, 15]);
+        expect(decode.rows.value.from).toBe(6);
+      });
+    });
+
+    describe('Not following', () => {
+      it('shows the same frames as before, and says how far the rows moved', async () => {
+        await fill(async () => {
+          setFollowing(false);
+          showRows(8, 3);
+          await pass(0);
+          expect(shown()).toEqual([9, 10, 11]);
+        });
+        expect(shown()).toEqual([9, 10, 11]);
+        expect(decode.rows.value).toMatchObject({ from: 3, moved: -5 });
+      });
+
+      it('counts only the rows that match', async () => {
+        await fill(async () => {
+          setFilter('every 2');
+          setFollowing(false);
+          await pass(0);
+          showRows(4, 2);
+          await pass(0);
+          expect(shown()).toEqual([10, 12]);
+        });
+        expect(shown()).toEqual([10, 12]);
+        expect(decode.rows.value.moved).toBe(-2);
+      });
+
+      it('shows the oldest ones left when they have left', async () => {
+        await fill(async () => {
+          setFollowing(false);
+          showRows(1, 3);
+          await pass(0);
+        });
+        expect(shown()).toEqual([6, 7, 8]);
+      });
+    });
+
+    describe('Frame selected, or rows asked for, while it runs', () => {
+      it.each(['origins', 'replace', 'rows'])(
+        'shows that frame and those rows (%s)',
+        async (op) => {
+          arrive(14);
+          setFollowing(false);
+          showRows(0, 3);
+          await pass(0);
+          arrive(1);
+          analyzer.log = [];
+          analyzer.takes = { [op]: 200 };
+          await pass(1100);
+          expect(asked(op)).not.toEqual([]);
+          selectFrame(9);
+          showRows(7, 3);
+          await pass(3000);
+          expect(decode.selected.value).toMatchObject({ number: 9, gone: false });
+          expect(decode.selected.value?.view?.views[0]?.bytes).toEqual(new Uint8Array([9]));
+          expect(shown()).toEqual([8, 9, 10]);
+        },
+      );
+    });
+
+    describe('Selected frame stays', () => {
+      it('knows its new place', async () => {
+        await fill(async () => {
+          selectFrame(9);
+          await pass(0);
+          expect(decode.selected.value?.index).toBe(8);
+        });
+        expect(decode.selected.value).toMatchObject({ number: 9, gone: false, index: 3 });
+      });
+    });
+
+    describe('Selected frame leaves', () => {
+      it('keeps its fields and bytes, and is marked as gone', async () => {
+        await fill(async () => {
+          selectFrame(3);
+          await pass(0);
+        });
+        expect(decode.selected.value).toMatchObject({
+          number: 3,
+          gone: true,
+          index: null,
+          hasPrevious: false,
+          hasNext: true,
+        });
+        expect(decode.selected.value?.view?.views[0]?.bytes).toEqual(new Uint8Array([3]));
+      });
+    });
+  });
+
+  describe('analyzer stops', () => {
+    describe('During a capture', () => {
+      it('keeps the rows shown and counts the frames that are not decoded', async () => {
+        arrive(3);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request.startsWith('append') ? 'crash' : undefined);
+        arrive(2);
+        await opened();
+        expect(session.stops).toEqual(['crash']);
+        arrive(4);
+        await pass(5000);
+        expect(shown()).toEqual([1, 2, 3]);
+        expect(decode.counts.value).toMatchObject({ received: 9, undecoded: 6, withheld: 2 });
+      });
+    });
+  });
+
+  describe('after a restart', () => {
+    describe('Stopped while idle, or for new keys', () => {
+      it('gives it all frames on the page', async () => {
+        arrive(3);
+        await pass(0);
+        restart();
+        await pass(0);
+        expect(analyzer.ids()).toEqual([1, 2, 3]);
+        expect(decode.counts.value.withheld).toBe(0);
+      });
+
+      it('leaves nothing out when it was replaced while it opened', async () => {
+        analyzer.takes = { replace: 100 };
+        arrive(3);
+        await pass(50);
+        restart();
+        await pass(0);
+        expect(analyzer.ids()).toEqual([1, 2, 3]);
+        expect(session.stops).toEqual([]);
+      });
+
+      it('decodes the selected frame again, and shows the same rows', async () => {
+        arrive(9);
+        await pass(0);
+        selectFrame(5);
+        showRows(3, 3);
+        await pass(0);
+        restart();
+        await pass(0);
+        expect(asked('frame')).toEqual(['frame 5']);
+        expect(shown()).toEqual([4, 5, 6]);
+      });
+
+      it('shows the oldest rows when frames left while it was stopped', async () => {
+        arrive(9);
+        setFollowing(false);
+        showRows(3, 3);
+        await pass(0);
+        analyzer.stop();
+        use(null);
+        arrive(25);
+        expect(decode.counts.value).toMatchObject({ received: 34, held: 10, gone: 24 });
+        expect(decode.counts.value.undecoded).toBe(10);
+        restart();
+        await pass(0);
+        expect(shown()).toEqual([25, 26, 27]);
+        expect(decode.counts.value.undecoded).toBe(0);
+      });
+    });
+
+    describe('Crashed while opening', () => {
+      it.each([
+        ['append', 'crash'],
+        ['rows', 'crash'],
+        ['append', 'silent'],
+      ] as const)(
+        'gives it those of the failed batch as empty records (%s, %s)',
+        async (op, how) => {
+          arrive(3);
+          await pass(0);
+          analyzer.stopsAt = (request) => (request.startsWith(op) ? how : undefined);
+          arrive(2);
+          await opened();
+          arrive(1);
+          restart();
+          await pass(0);
+          expect(analyzer.ids()).toEqual([1, 2, 3, 0, 0, 6]);
+          expect(decode.counts.value).toMatchObject({ withheld: 2, undecoded: 0 });
+          expect(shown()).toEqual(range(1, 6));
+          expect(decode.rows.value.items.map((row) => row.withheld)).toEqual([
+            false,
+            false,
+            false,
+            true,
+            true,
+            false,
+          ]);
+        },
+      );
+
+      it('does so too for the file after older frames left', async () => {
+        arrive(14);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request === 'replace 10' ? 'crash' : undefined);
+        arrive(1);
+        await opened();
+        restart();
+        await pass(0);
+        expect(analyzer.ids()).toEqual([...range(6, 14), 0]);
+      });
+    });
+
+    describe('Crashed on the fields of one frame', () => {
+      const crashOnTwo = async () => {
+        arrive(3);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request === 'frame 2' ? 'crash' : undefined);
+        selectFrame(2);
+        await pass(0);
+      };
+
+      it('marks that frame as failed and leaves no frame out', async () => {
+        await crashOnTwo();
+        expect(decode.selected.value).toMatchObject({ number: 2, failed: true, view: null });
+        restart();
+        await pass(0);
+        expect(decode.counts.value.withheld).toBe(0);
+      });
+
+      it('asks for it again only when it is selected again', async () => {
+        await crashOnTwo();
+        restart();
+        await opened();
+        expect(asked('frame')).toEqual([]);
+        expect(decode.selected.value?.failed).toBe(true);
+        selectFrame(2);
+        await pass(0);
+        expect(decode.selected.value).toMatchObject({ failed: false, view: { number: 2 } });
+      });
+    });
+
+    describe('Crashed on a filter', () => {
+      it('opens without that filter when it was cleared meanwhile', async () => {
+        arrive(3);
+        await pass(0);
+        analyzer.stopsAt = (request) => (request.startsWith('rows') ? 'crash' : undefined);
+        setFilter('every 2');
+        await pass(0);
+        expect(session.stops).toEqual(['crash']);
+        clearFilters();
+        restart();
+        await pass(0);
+        expect(shown()).toEqual([1, 2, 3]);
+        expect(decode.counts.value.withheld).toBe(0);
+      });
+    });
+  });
+
+  describe('setFilter', () => {
+    beforeEach(async () => {
+      arrive(9);
+      await pass(0);
+    });
+
+    describe('Valid', () => {
+      it('shows the matching rows and their count', async () => {
+        setFilter('every 3');
+        expect(decode.filterText.value).toBe('every 3');
+        await pass(0);
+        expect(shown()).toEqual([3, 6, 9]);
+        expect(decode.counts.value.matched).toBe(3);
+        expect(decode.filterProblem.value).toBeNull();
+      });
+
+      it('stays near the frames shown when it does not follow', async () => {
+        setFollowing(false);
+        showRows(4, 2);
+        await pass(0);
+        setFilter('every 2');
+        await pass(0);
+        expect(shown()).toEqual([6, 8]);
+        expect(decode.rows.value).toMatchObject({ from: 2, moved: -2 });
+      });
+    });
+
+    describe('Invalid', () => {
+      it("reports Wireshark's reason and keeps rows and count of the last valid filter", async () => {
+        setFilter('every 3');
+        await pass(0);
+        setFilter('odd one');
+        await pass(0);
+        expect(decode.filterProblem.value).toBe('"odd one" is no filter');
+        expect(shown()).toEqual([3, 6, 9]);
+        arrive(3);
+        await opened();
+        expect(shown()).toEqual([3, 6, 9, 12]);
+        expect(decode.counts.value.matched).toBe(4);
+      });
+    });
+
+    describe('Emptied', () => {
+      it('takes the problem away without asking', async () => {
+        setFilter('odd one');
+        await pass(0);
+        analyzer.log = [];
+        setFilter('  ');
+        await pass(0);
+        expect(decode.filterProblem.value).toBeNull();
+        expect(asked('check')).toEqual([]);
+        expect(shown()).toHaveLength(9);
+      });
+    });
+  });
+
+  describe('toggleQuick', () => {
+    it('switches one filter, and pressed twice is back at the first list', async () => {
+      arrive(2);
+      arrive(2, ACK);
+      await opened();
+      expect(shown()).toEqual([1, 2]);
+      toggleQuick('hide_acks');
+      await pass(0);
+      expect(decode.quick.value.has('hide_acks')).toBe(false);
+      expect(shown()).toEqual([1, 2, 3, 4]);
+      toggleQuick('hide_acks');
+      await pass(0);
+      expect(decode.quick.value).toEqual(DEFAULT_QUICK);
+      expect(shown()).toEqual([1, 2]);
+    });
+  });
+
+  describe('showNotDecrypted', () => {
+    it('clears the typed filter and leaves only this kind on', async () => {
+      arrive(2);
+      arrive(2, UNREADABLE);
+      arrive(2, CONTROL);
+      setFilter('every 2');
+      toggleQuick('thread_control');
+      await opened();
+      expect(shown()).toEqual([6]);
+      showNotDecrypted();
+      await pass(0);
+      expect(decode.filterText.value).toBe('');
+      expect([...decode.quick.value]).toEqual(['not_decrypted']);
+      expect(shown()).toEqual([3, 4]);
+    });
+  });
+
+  describe('clearFilters', () => {
+    it('shows every frame', async () => {
+      arrive(2);
+      arrive(2, ACK);
+      setFilter('every 2');
+      await opened();
+      expect(shown()).toEqual([2]);
+      clearFilters();
+      await pass(0);
+      expect(decode.quick.value.size).toBe(0);
+      expect(shown()).toEqual([1, 2, 3, 4]);
+    });
+  });
+
+  describe('showRows', () => {
+    describe('Asked ten times while an opening runs', () => {
+      it('asks the analyzer once, for the last', async () => {
+        arrive(12);
+        setFollowing(false);
+        await pass(0);
+        analyzer.takes = { append: 100 };
+        arrive(1);
+        await pass(1050);
+        analyzer.log = [];
+        for (let i = 0; i < 10; i++) showRows(i, 2);
+        await pass(500);
+        // One for the opening, one for its count of frames that are not decrypted, and no other.
+        expect(asked('rows').filter((request) => !request.endsWith(' 0'))).toEqual(['rows 9 2']);
+        expect(shown()).toEqual([10, 11]);
+      });
+    });
+
+    describe('Past the end', () => {
+      it('shows the last ones', async () => {
+        arrive(5);
+        setFollowing(false);
+        showRows(50, 2);
+        await pass(0);
+        expect(shown()).toEqual([4, 5]);
+      });
+    });
+  });
+
+  describe('setFollowing', () => {
+    it('goes to the last rows', async () => {
+      arrive(9);
+      setFollowing(false);
+      showRows(0, 3);
+      await pass(0);
+      expect(shown()).toEqual([1, 2, 3]);
+      setFollowing(true);
+      await pass(0);
+      expect(shown()).toEqual([7, 8, 9]);
+    });
+  });
+
+  describe('selectFrame', () => {
+    describe('Frame on the page', () => {
+      it('stops following and keeps the rows', async () => {
+        showRows(0, 3);
+        arrive(9);
+        await pass(0);
+        selectFrame(8);
+        expect(decode.following.value).toBe(false);
+        arrive(3);
+        await opened();
+        expect(shown()).toEqual([7, 8, 9]);
+      });
+
+      it("shows its fields in the capture's numbers", async () => {
+        analyzer.teachers = [1];
+        arrive(15);
+        await pass(0);
+        selectFrame(8);
+        await pass(0);
+        expect(asked('frame')).toEqual(['frame 4']);
+        expect(decode.selected.value).toMatchObject({
+          number: 8,
+          index: 2,
+          failed: false,
+          gone: false,
+          view: {
+            number: 8,
+            fields: [{ label: 'Response To: 7', reference: { number: 7, onPage: true } }],
+          },
+        });
+      });
+
+      it('knows its neighbours also when the filter hides it', async () => {
+        arrive(9);
+        setFilter('every 4');
+        await pass(0);
+        selectFrame(6);
+        await pass(0);
+        expect(decode.selected.value).toMatchObject({
+          number: 6,
+          index: null,
+          hasPrevious: true,
+          hasNext: true,
+        });
+        selectNeighbour(1);
+        await pass(0);
+        expect(decode.selected.value).toMatchObject({ number: 8, index: 1, hasNext: false });
+      });
+    });
+
+    describe('Frame that has left, or never came', () => {
+      it('does nothing', async () => {
+        arrive(15);
+        await pass(0);
+        selectFrame(5);
+        selectFrame(16);
+        expect(decode.selected.value).toBeNull();
+        expect(decode.following.value).toBe(true);
+      });
+    });
+  });
+
+  describe('selectNeighbour', () => {
+    beforeEach(async () => {
+      showRows(0, 3);
+      arrive(12);
+      setFilter('every 2');
+      setFollowing(false);
+      showRows(0, 3);
+      await pass(0);
+      selectFrame(6);
+      await pass(0);
+    });
+
+    it('selects the next matching one, also outside the rows in view', async () => {
+      selectNeighbour(1);
+      await pass(0);
+      expect(decode.selected.value).toMatchObject({
+        number: 8,
+        index: 3,
+        view: { number: 8 },
+        hasPrevious: true,
+        hasNext: true,
+      });
+      selectNeighbour(-1);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(6);
+    });
+
+    it('adds up presses that come faster than the analyzer', async () => {
+      analyzer.takes = { rows: 50, frame: 50 };
+      selectNeighbour(1);
+      await pass(10);
+      selectNeighbour(1);
+      selectNeighbour(1);
+      await pass(1000);
+      expect(decode.selected.value?.number).toBe(12);
+    });
+
+    it('goes at most to the end with a longer step', async () => {
+      selectNeighbour(10);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(12);
+      selectNeighbour(-Infinity);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(2);
+    });
+
+    it('does nothing at an end of the list, and says so', async () => {
+      selectNeighbour(Infinity);
+      await pass(0);
+      expect(decode.selected.value).toMatchObject({ number: 12, hasNext: false });
+      const before = decode.selected.value;
+      selectNeighbour(1);
+      await pass(0);
+      expect(decode.selected.value).toEqual(before);
+      arrive(2);
+      await opened();
+      expect(decode.selected.value).toMatchObject({ number: 12, hasNext: true });
+    });
+
+    it('goes on from a new filter', async () => {
+      setFilter('every 3');
+      await pass(0);
+      expect(decode.selected.value).toMatchObject({ number: 6, index: 1, hasNext: true });
+      selectNeighbour(1);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(9);
+    });
+  });
+});
