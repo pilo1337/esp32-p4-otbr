@@ -841,6 +841,31 @@ describe('capture_decode', () => {
       expect(decode.selected.value?.number).toBe(2);
     });
 
+    it('does not turn back from a frame the filter hides before the first or after the last match', async () => {
+      setFilter('every 5');
+      await pass(1000);
+      selectFrame(3);
+      await pass(0);
+      selectNeighbour(-1);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(3);
+      selectFrame(12);
+      await pass(0);
+      selectNeighbour(1);
+      await pass(0);
+      expect(decode.selected.value?.number).toBe(12);
+    });
+
+    it('goes on from the end when a step comes before the analyzer has answered', async () => {
+      analyzer.takes = { rows: 50 };
+      selectNeighbour(1);
+      await pass(10);
+      selectNeighbour(Infinity);
+      selectNeighbour(-1);
+      await pass(1000);
+      expect(decode.selected.value?.number).toBe(10);
+    });
+
     it('does nothing at an end of the list, and says so', async () => {
       selectNeighbour(Infinity);
       await pass(0);

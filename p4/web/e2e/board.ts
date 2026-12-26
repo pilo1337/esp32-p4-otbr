@@ -13,7 +13,9 @@ export async function routeStatus(
   change: (status: Record<string, unknown>) => Record<string, unknown>,
 ): Promise<void> {
   await page.route(pathIs('/device/status'), async (route: Route) => {
-    const recorded = await route.fetch();
+    // Only the browser of the capture specs knows the name board.test.
+    const url = route.request().url().replace('//board.test:', '//127.0.0.1:');
+    const recorded = await route.fetch({ url });
     const status = (await recorded.json()) as Record<string, unknown>;
     await route.fulfill({ response: recorded, json: change(status) });
   });

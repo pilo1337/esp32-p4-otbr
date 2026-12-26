@@ -101,7 +101,9 @@ let failed = new Set<number>();
 let filterWaits = false;
 let rowsWait = false;
 let fieldsWait = false;
+/** Steps through the list that wait: from the selected frame, or from the end of the list that was jumped to. */
 let steps = 0;
+let jump: 'first' | 'last' | null = null;
 
 const and = (filter: string, more: string) => (filter ? `${filter} && ${more}` : more);
 const appliedFilter = (w: FrameWindow) => composeFilter(applied.typed, applied.quick, w.teaching);
@@ -171,7 +173,7 @@ function nextJob(): Job | null {
   const now = selected.peek();
   if (!now) return null;
   if (!place) return (a) => locate(a, w, now.number);
-  if (steps !== 0) return (a) => step(a, w, now.number);
+  if (steps !== 0 || jump) return (a) => step(a, w, now.number);
   if (fieldsWait) return (a) => askFields(a, w, now.number);
   return null;
 }
@@ -336,12 +338,17 @@ async function locate(a: Analyzer, w: FrameWindow, captureNumber: number): Promi
 
 async function step(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
   const by = steps;
+  const end = jump;
   steps = 0;
+  jump = null;
   const { before, matches } = place ?? { before: 0, matches: false };
   const last = counts.peek().matched - 1;
-  const next = before + (matches ? 1 : 0);
-  if (by > 0 ? next > last : before === 0) return;
-  const index = by > 0 ? Math.min(last, next + by - 1) : Math.max(0, before + by);
+  // A frame the filter hides is between two others.
+  const at = matches ? before : before - 0.5;
+  const start =
+    end === 'first' ? 0 : end === 'last' ? last : by > 0 ? Math.floor(at) : Math.ceil(at);
+  const index = Math.max(0, Math.min(last, start + by));
+  if (last < 0 || (end ? index === at : by > 0 ? index <= at : index >= at)) return;
   const answer = await ask(a, w, a.rows(appliedFilter(w), index, 1));
   const row = answer.rows[0];
   // Another frame was selected meanwhile.
@@ -446,6 +453,7 @@ export function selectFrame(number: number): void {
   setFollowing(false);
   failed.delete(number);
   steps = 0;
+  jump = null;
   select(number, null);
   work();
 }
@@ -453,7 +461,12 @@ export function selectFrame(number: number): void {
 /** Selects the matching frame this many places after the selected one, or before; at most the last or first. */
 export function selectNeighbour(by: number): void {
   if (!selected.peek()) return;
-  steps = Number.isFinite(by) ? steps + by : by;
+  if (Number.isFinite(by)) {
+    steps += by;
+  } else {
+    jump = by > 0 ? 'last' : 'first';
+    steps = 0;
+  }
   work();
 }
 
@@ -494,6 +507,7 @@ function captureChanged(): void {
   rowsWait = false;
   fieldsWait = false;
   steps = 0;
+  jump = null;
   batch(() => {
     rows.value = { from: 0, items: [], moved: 0 };
     selected.value = null;
