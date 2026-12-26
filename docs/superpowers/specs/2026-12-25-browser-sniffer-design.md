@@ -1,7 +1,6 @@
 # Packet capture in the browser: design
 
-Status: draft of 2026-12-26. The user accepted the draft of 2026-12-25 with two changes, both made here: a rolling
-window instead of a frame limit, and sketches for the phone. Waiting for the approval of these two.
+Status: approved by the user on 2026-12-26.
 
 Marks used below: *(my call)* is a choice made while writing this spec, not one the user made. Everything else was
 decided with the user or approved in the sketches. "Tested" means checked in the spike of 2026-12-25 and 2026-12-26
