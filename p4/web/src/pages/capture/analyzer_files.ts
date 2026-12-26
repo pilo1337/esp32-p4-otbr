@@ -26,7 +26,8 @@ type LoadResult =
   | { ok: false; failure: LoadFailure }
   | { ok: false; cancelled: true };
 
-const TOTAL_BYTES = ANALYZER_FILES.reduce((sum, file) => sum + file.bytes, 0);
+/** What the download takes. */
+export const ANALYZER_BYTES = ANALYZER_FILES.reduce((sum, file) => sum + file.bytes, 0);
 const STALL_MS = 15_000;
 const WRONG_SHA256 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
@@ -144,7 +145,7 @@ export async function loadAnalyzerFiles(opts: {
     const onData = (bytes: number) => {
       done += bytes;
       restartClock();
-      opts.onProgress(done, TOTAL_BYTES);
+      opts.onProgress(done, ANALYZER_BYTES);
     };
     const downloads = Promise.all(ANALYZER_FILES.map((file) => download(file, init, onData)));
     const [js, wasmGz, dataGz] = await Promise.race([downloads, ended]);
