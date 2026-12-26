@@ -1,5 +1,6 @@
 import type { ComponentType } from 'preact';
 import { guiRequest, threadErrorMessage } from '../api/thread';
+import { hexOf, networkName, splitDataset } from '../lib/dataset';
 import { readNicknames } from '../lib/nicknames';
 import { bansState, loadBans } from '../pages/router_bans/bans_state';
 import { isBanned } from '../pages/router_bans/logic';
@@ -41,7 +42,10 @@ export const SHARED_WITH_LAZY_CHUNKS: readonly unknown[] = Object.freeze([
   loadBans,
   CopyAddress,
   guiRequest,
+  hexOf,
+  networkName,
   readNicknames,
+  splitDataset,
   threadErrorMessage,
   threadGate,
   ThreadGate,
