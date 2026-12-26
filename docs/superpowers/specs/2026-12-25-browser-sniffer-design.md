@@ -1,11 +1,13 @@
 # Packet capture in the browser: design
 
-Status: draft, waiting for the user's approval.
+Status: draft of 2026-12-26. The user accepted the draft of 2026-12-25 with two changes, both made here: a rolling
+window instead of a frame limit, and sketches for the phone. Waiting for the approval of these two.
 
 Marks used below: *(my call)* is a choice made while writing this spec, not one the user made. Everything else was
-decided with the user or approved in the sketches. "Tested" means checked in the spike of 2026-12-25 (section 10).
+decided with the user or approved in the sketches. "Tested" means checked in the spike of 2026-12-25 and 2026-12-26
+(section 10).
 
-Sketches: `2026-12-25-browser-sniffer-mockup.html` (10 screens, sample data). Their texts are the texts of the feature
+Sketches: `2026-12-25-browser-sniffer-mockup.html` (17 screens, sample data). Their texts are the texts of the feature
 unless this spec says otherwise.
 
 ## 1. Purpose
@@ -66,7 +68,7 @@ For the live view, patching Wiregasm to take single frames was ruled out: reopen
 
 ## 5. What the user sees
 
-### 5.1 Before the capture (sketches 1 to 4)
+### 5.1 Before the capture (sketches 1 to 4 and 9)
 
 - **Show the frames:** "On this page" (default), "In a file", "In Wireshark". The last two show today's download link
   and command. Channel and length are shared by all three.
@@ -77,7 +79,7 @@ For the live view, patching Wiregasm to take single frames was ruled out: reopen
 - The analyzer stays loaded while the user moves between pages of the UI. After a reload the button is pressed again;
   the browser normally has the files cached.
 
-### 5.2 When loading fails (sketches 3 and 7)
+### 5.2 When loading fails (sketches 3, 7 and 10)
 
 The error takes the place of the load button. The form, the keys and the rest of the UI stay usable.
 
@@ -106,7 +108,7 @@ The error takes the place of the load button. The form, the keys and the rest of
 - Keys can change during a capture. The analyzer restarts with the new keys and decodes all frames again; the capture
   goes on.
 
-### 5.4 During the capture (sketches 5, 9 and 10)
+### 5.4 During the capture (sketches 5 and 11 to 15)
 
 - **Status:** channel, time left, frames, dropped, **Save .pcap** (what has arrived so far) and **Stop capture**.
 - **List:** number, time, source, destination, protocol, RSSI, info. It follows new frames until the user scrolls up or
@@ -120,12 +122,28 @@ The error takes the place of the load button. The form, the keys and the rest of
   tab, in its order: Raw, then for example Decrypted, Decompressed and Reassembled. The sketch shows only the first
   two, but the IPv6, UDP and CoAP fields live in the later ones *(my call)*. Selecting a field opens its view and marks
   its bytes *(my call)*. The selected frame stays selected when new frames arrive.
-- **Not decrypted:** a line gives the count, with "Show them" and "Keys". The sketch blames a missing key, but some
-  frames also stay unread because their sender is not known yet (4 of 826 in the spike, with the right key). So it
-  reads "4 frames could not be decrypted: their key is missing, or their sender is not known yet." *(my call)*
-- **Phone:** a list, then one frame per screen with Previous and Next. Nothing is missing compared with a wide screen
-  *(my call; the sketch leaves these out)*: all quick filters sit in a row that scrolls sideways, a "More" button holds
-  Save .pcap, Keys, Pause list and the dropped count, and the bytes follow below the fields.
+- **Not decrypted:** a line gives the count, with "Show them" and "Keys". It names two causes, because some frames
+  stay unread even with the right key, as long as their sender is not known yet (4 of 826 in the spike).
+- **Rolling window** (sketches 7 and 15; decided by the user): the page keeps the newest frames and lets the oldest go,
+  so a capture runs for its whole length. It keeps at least the newest 20,000 *(my call, reasons in section 6.6)*.
+    - Once frames have left, a line says how many, and that "In a file" keeps all of them.
+    - "Frames" in the status counts everything received. The count beside the filter is about the frames on the page.
+    - **Save .pcap** saves what the page still holds.
+    - A frame keeps its number and its time for the whole capture, whatever has left before it.
+    - A selected frame that leaves stays open, with "This frame has left the page", until another one is selected
+      *(my call)*. A list that is paused or scrolled up stays where it is until its frames leave, then shows the oldest
+      ones left.
+
+**On a phone** (below 700 px, the width the UI already uses) nothing is missing, it is only arranged differently:
+
+- The list shows two lines per frame. All quick filters sit in a row that scrolls sideways.
+- **More** opens a sheet from the bottom with the counts (frames, dropped, not decrypted), Pause list, Save .pcap and
+  Keys. Stop stays in view above the list.
+- A frame opens on a screen of its own with the tabs **Fields** and **Bytes**, and Previous and Next at the bottom,
+  which follow the filtered list. A selected field has a **Bytes** button, which opens the Bytes tab in the right byte
+  view with the field's bytes marked and its name above them. Bytes come 8 to a row, so nothing scrolls sideways.
+- "All frames" and the browser's Back button return to the list, at the place it was left. Only leaving the list asks
+  about the capture (section 5.7).
 
 ### 5.5 How a capture ends
 
@@ -134,15 +152,16 @@ The error takes the place of the load button. The form, the keys and the rest of
 | Time is up, or Stop | "Ended": frames and length; Thread is reconnecting |
 | Radio fault (`sniffer.ended_by_fault`) | "Ended early": a radio fault ended it |
 | Connection lost | "Ended early": the connection broke |
-| 50,000 frames *(my call)* | "Ended early": this page holds at most 50,000 frames; use "In a file" for more |
 
-The frames stay on the page, with **Save .pcap** and **New capture**. The limit is the largest capture that was tested.
+The frames stay on the page, with **Save .pcap** and **New capture** (sketch 16 on a phone). If older frames have left,
+the line also says how many are still here.
 
-### 5.6 The analyzer stops during a capture (sketch 6)
+### 5.6 The analyzer stops during a capture (sketches 6 and 17)
 
-The capture goes on and the page keeps every frame. The list stays as it was, and says how many frames are not decoded
+The capture goes on and the page keeps the frames. The list stays as it was, and says how many frames are not decoded
 yet. **Restart analyzer** decodes everything again; **Save .pcap** always works. An analyzer that has not answered for
-30 s counts as stopped *(my call)*.
+30 s counts as stopped *(my call)*. While it is stopped the page keeps up to 50,000 frames, the most that was tested,
+before the oldest leave *(my call)*.
 
 ### 5.7 Leaving the page
 
@@ -177,6 +196,7 @@ All in `p4/web/src/pages/capture/`; components only render, decisions are in the
 | `capture_stream` | Reads `/device/sniffer.pcap`, keeps the bytes, counts whole frames |
 | `capture_session` | The state of loading, capturing, ending, restarting; what the components show |
 | `keys` | Reads and checks keys, stores remembered ones, writes them in Wireshark's format |
+| `frame_window` | Decides which frames leave, which old ones are still needed, and turns numbers into the capture's |
 | `filters` | Turns the typed filter and the quick filters into one filter |
 | `leave_guard` | Asks before leaving |
 
@@ -212,11 +232,12 @@ Further rules:
 
 ```
 when frames arrived since the last opening, and no opening is running:
-    wait until max(1 s, 4 x the time the last opening took) has passed since it began
+    wait until max(1 s, 4 x the time the last opening and its questions took) has passed since it began
     send the whole frames that are new; open; ask for the matching count and the visible rows
 ```
 
-This keeps the analyzer idle most of the time also on slow devices. On the test computer it means once a second.
+This keeps the analyzer idle most of the time also on slow devices. On the test computer it means once a second at
+first, and every few seconds with a full window.
 
 ### 6.4 Settings given to Wiregasm
 
@@ -228,6 +249,7 @@ they are read; hence the restart when keys change. Folder: `/home/web_user/.conf
 | Thread keys | file `ieee802154_keys` | per key `"<hex with colons>","0","Thread hash"` |
 | Zigbee keys | file `zigbee_pc_keys` | per key `"<hex with colons>","Normal","<label>"` |
 | RSSI column | file `preferences` | `gui.column.format`, with the column `"RSSI","%Cus:wpan-tap.rss"` |
+| Teaching frames (section 6.6) | the same `gui.column.format` | the column `"Origin","%Cus:wpan.src64.origin"`, not shown |
 | Thread management | preference `coap` / `udp.port`, set after `init()` and applied | `5683,61631` |
 
 - Several keys of both kinds work together, also with a wrong one first.
@@ -250,6 +272,42 @@ in its script.
 
 Splitting a dataset into its fields is needed by this page and by Thread › Network: that function moves to `lib/` and
 is shared as the styleguide describes.
+
+### 6.6 The rolling window
+
+**The trap.** Most encrypted Thread frames carry only the sender's short address, but decrypting them takes the long
+one. Wireshark learns which belongs to which from earlier frames. If those leave, newer frames can no longer be read:
+cutting the spike's capture in half made 122 readable frames unreadable (tested). Zigbee frames carry the long address
+themselves and are not affected (tested).
+
+**The way out.** Wireshark says for every such frame which earlier one taught it the address (`wpan.src64.origin`). The
+page keeps those **teaching frames**, about one per device, in front of the window, and hides them. With them, none of
+the 122 was lost. In a hard test (a window of 300 to 500 frames, moved every 100) the frames that ever lost something
+fell from 647 to 11 of 1,894; the six of them looked at were the ends of split packets whose beginning had left, which
+is unavoidable.
+
+```
+after an opening, when the window holds 22,000 frames or more:
+    leaving  = the oldest frames, so that 20,000 stay
+    teaching = the frames among the leaving and the already hidden ones that any frame names as its origin
+    new file = teaching frames in their order, then the frames that stay
+    give the analyzer the new file; from now on add only new frames again
+```
+
+- Frames leave 2,000 at a time, because the analyzer gets a whole new file each time.
+- **Why 20,000:** with a full window every update costs the full opening time, for as long as the capture runs. On a
+  busy computer, opening and filtering took about 2.4 s with 50,000 frames and 1.1 s with 20,000. At the 10 frames a
+  second of the spike's network, 20,000 frames are half an hour.
+- **Hiding:** the page adds "frame number above the count of teaching frames" to every filter, and leaves them out of
+  every count. A saved file does contain them, at its start, so it can also be read in Wireshark.
+- **Numbers:** the analyzer numbers the frames of its file from 1. The page turns that into the number in the capture,
+  in the list, in the frame's title and in references to other frames. In the fields, Wiregasm marks references with the
+  type `framenum` (read in its source); in the info text they are the forms "reply in N", "request in N" and
+  "Reassembled in #N". A reference to a frame that has left is shown without a link. Times are counted from the first
+  frame of the capture.
+- A typed filter on `frame.number` uses the analyzer's own numbers. The guide says so.
+- A device that was heard only in leaving frames, and not yet with a short address, is forgotten. Its frames stay unread
+  until it announces itself again.
 
 ## 7. Errors when starting
 
@@ -342,12 +400,33 @@ capture_stream
             - reports "ended"
         Broken connection
             - reports "lost" and keeps the frames
-        50,000 frames
-            - closes the request
-            - reports "full"
     toFile
         During or after a capture
             - returns a pcap file that ends with a whole frame
+        Older frames have left
+            - holds the teaching frames, then the frames on the page
+
+frame_window
+    trim
+        Fewer than 22,000 frames
+            - lets nothing leave
+        22,000 frames
+            - lets the oldest leave and keeps the newest 20,000
+            - keeps every leaving frame that a frame names as its origin
+            - keeps teaching frames of earlier trims that are still named
+        Analyzer stopped, 50,000 frames
+            - lets the oldest leave
+            - keeps the teaching frames known so far
+    captureNumber
+        Nothing has left
+            - is the analyzer's number
+        Older frames have left
+            - is the same number the frame had before
+    translateReferences
+        Reference to a frame on the page
+            - names its number in the capture
+        Reference to a frame that has left
+            - names no link
 
 capture_session
     load
@@ -375,6 +454,13 @@ capture_session
             - opens the capture at most once a second
             - waits 4 times the last opening time when that is longer
             - keeps the selected frame
+        Window is full
+            - gives the analyzer the new file
+            - capture goes on
+            - reports how many frames have left
+        Selected frame leaves
+            - keeps its fields and bytes open
+            - says that it has left the page
     analyzer stops
         During a capture
             - capture goes on
@@ -398,8 +484,6 @@ capture_session
             - reason is "radio fault"
         Connection lost
             - reason is "connection"
-        50,000 frames
-            - reason is "full"
 
 keys
     parseThreadKey
@@ -444,11 +528,16 @@ filters
             - shows frames of either kind
         Everything off and nothing typed
             - is empty
+        Teaching frames in front of the window
+            - hides them, whatever else is chosen
 
 leave_guard
     leaving
         Link in the UI, or Back, during a capture
             - asks, and stays on the page until answered
+        Back from one frame on a phone
+            - returns to the list
+            - does not ask
         Leave and discard
             - closes the capture request
             - goes to the chosen page
@@ -494,9 +583,18 @@ capture_page
         Field selected
             - opens its byte view
             - marks its bytes
+        Older frames have left
+            - says how many
+            - counts only the frames on the page beside the filter
         Phone width
             - offers every quick filter
             - offers Save .pcap, Keys and Pause list under "More"
+            - opens a frame on its own screen, with "Fields" first
+        "Bytes" of a selected field, on a phone
+            - opens the Bytes tab in the field's byte view
+            - marks its bytes and names the field
+        "All frames", on a phone
+            - shows the list where it was left
         Invalid filter
             - shows the reason
             - keeps the rows of the last valid filter
@@ -508,7 +606,8 @@ capture_page
 - **End-to-end tests** (Playwright) use the real analyzer. `@goodtools/wiregasm` 2.1.0 becomes a development
   dependency (44 MB to download, 100 MB unpacked; its files are byte for byte those of the CDN), and the tests answer
   the CDN's URLs from it. One test compares our pinned checksums with that package. The flows: load and capture, CDN
-  blocked, wrong checksum, Thread and Zigbee keys, crash and restart, leaving, phone size.
+  blocked, wrong checksum, Thread and Zigbee keys, crash and restart, leaving, phone size, and a rolling window with
+  small numbers in which encrypted Thread frames stay readable.
 - **Test captures**, the first step of the plan, because the filters and the end-to-end tests need them:
     - Zigbee: a small one made by a script in `tools/`, as in the spike.
     - Thread: recorded from a network formed only for this on channel 26, with a key made for it. Three of the bench
@@ -534,8 +633,11 @@ Tested in the spike, on plain HTTP:
 - A live capture from a board, reopened every second for 35 s; 150 reopenings without memory growth.
 - Download progress, checksum refusal, and the sealed frame with no way to the board or the internet.
 
-Not tested: Safari, phones, slow computers, more than 50,000 frames, holding the Back button. Wiregasm warns that its
-stack is small and that some frames may crash it; none did.
+- The rolling window: teaching frames in front of a cut capture, hidden by a filter, and the origin column, in Wiregasm
+  in Chromium; the repeated trimming in desktop Wireshark.
+
+Not tested: Safari, phones, slow computers, more than 50,000 frames, holding the Back button, translating references.
+Wiregasm warns that its stack is small and that some frames may crash it; none did.
 
 ## 11. Left to the builder
 
