@@ -49,6 +49,23 @@ async function capture(page: Page): Promise<void> {
   await expect(page.getByText('36 of 48 frames')).toBeVisible({ timeout: 10_000 });
 }
 
+/** The fields of a frame arrive late, as with a long capture: meanwhile the page is drawn without them. */
+const slowFields = (page: Page) =>
+  page.addInitScript(() => {
+    const late = new WeakSet<Event>();
+    window.addEventListener('message', (e) => {
+      if (late.has(e) || !e.data?.value?.views) return;
+      e.stopImmediatePropagation();
+      const again = new MessageEvent('message', {
+        data: e.data,
+        origin: e.origin,
+        source: e.source,
+      });
+      late.add(again);
+      setTimeout(() => window.dispatchEvent(again), 300);
+    });
+  });
+
 test.describe('capture', () => {
   test.beforeEach(async ({ page }) => {
     server = await captureServer(page);
@@ -93,6 +110,38 @@ test.describe('capture', () => {
       await expect(page.getByRole('treeitem', { selected: true })).toContainText(
         'Internet Protocol Version 6',
       );
+    });
+
+    test('a click on a frame brings its details into view, and the page never jumps up', async ({
+      page,
+    }) => {
+      await slowFields(page);
+      await page.setViewportSize({ width: 1280, height: 700 });
+      await capture(page);
+      const details = page.locator('[data-details]');
+      await row(page, 44).click();
+      await expect(title(page, 'Frame 44')).toBeInViewport();
+      await expect(details.getByRole('tree')).toBeInViewport();
+      await expect(list(page)).toBeFocused();
+
+      const before = await page.evaluate(() => {
+        const w = window as unknown as { least: number };
+        w.least = window.scrollY;
+        const tick = () => {
+          w.least = Math.min(w.least, window.scrollY);
+          requestAnimationFrame(tick);
+        };
+        tick();
+        return window.scrollY;
+      });
+      expect(before).toBeGreaterThan(0);
+      // Not click(): that may scroll by itself.
+      const next = await row(page, 47).boundingBox();
+      await page.mouse.click((next?.x ?? 0) + 60, (next?.y ?? 0) + 10);
+      await expect(title(page, 'Frame 47')).toBeInViewport();
+      await expect(details.getByRole('tree')).toBeInViewport();
+      const least = await page.evaluate(() => (window as unknown as { least: number }).least);
+      expect(least).toBeGreaterThanOrEqual(before - 1);
     });
 
     test('a new frame appears within 3 s', async ({ page }) => {

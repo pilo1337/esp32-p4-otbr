@@ -248,6 +248,8 @@ panel with **Stop capture**, and no frames.
 
 ### 5.10 Keyboard, focus and announcements
 
+- On a wide screen a click on a frame brings its details into view; the keyboard stays with the list, for the arrow
+  keys.
 - The list, the field tree and the byte tabs are one Tab stop each, used with the arrow keys.
 - When a pressed button disappears, focus goes to what replaced it, never to the top of the page.
 - Announced once each: capture started, capture ended and why, analyzer stopped, decoding again, first frames left,

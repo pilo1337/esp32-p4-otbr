@@ -11,6 +11,7 @@ import {
   showRows,
 } from './capture_decode';
 import { captureSession } from './capture_session';
+import { showDetails } from './frame_details';
 import styles from './frame_list.module.css';
 import { openFrame } from './leave_guard';
 
@@ -64,7 +65,7 @@ function FrameRow({ id, row, index, chosen, compact, onOpen }: FrameRowProps) {
       style={{ top: `${index * (compact ? PHONE_ROW : WIDE_ROW)}px` }}
       onClick={() => {
         selectFrame(number);
-        onOpen?.();
+        onOpen();
       }}
     >
       {compact ? (
@@ -90,7 +91,7 @@ type FrameRowProps = {
   index: number;
   chosen: boolean;
   compact: boolean;
-  onOpen: (() => void) | undefined;
+  onOpen: () => void;
 };
 
 /**
@@ -298,7 +299,7 @@ export function FrameList({ compact, covered = 0 }: { compact: boolean; covered?
             index={from + i}
             chosen={row.number === chosen?.number}
             compact={compact}
-            onOpen={compact ? openFrame : undefined}
+            onOpen={compact ? openFrame : showDetails}
           />
         ))}
       </div>
