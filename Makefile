@@ -193,8 +193,9 @@ case-test: case-board ## Tests of the case model and its fit checks (slow: loads
 lint: ## Format and lint checks (pre-commit)
 	uvx pre-commit run --all-files
 
-web-install: ## Install the web UI's npm dependencies from the lockfile (p4/web, needs node 22)
+web-install: ## Install the web UI's npm dependencies from the lockfiles (p4/web, needs node 22), and the packet analyzer its tests use
 	cd p4/web && npm ci
+	cd p4/web/tests/analyzer && npm ci --ignore-scripts
 
 web-dev: ## Web UI dev server (p4/web)
 	cd p4/web && npm run dev
