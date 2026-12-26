@@ -5,12 +5,13 @@ import { captureSession } from './capture_session';
 import styles from './filter_bar.module.css';
 import { QUICK_FILTERS } from './filters';
 import { openKeys } from './keys_dialog';
+import { MoreSheet } from './more_sheet';
 import { frames, number } from './texts';
 
 const TYPING_PAUSE_MS = 400;
 
 /** The typed filter, which applies when typing pauses, on Enter, and when the field is left. */
-function FilterField() {
+function FilterField({ hint }: { hint: string }) {
   const id = useId();
   const applied = captureDecode.filterText.value;
   const problem = captureDecode.filterProblem.value;
@@ -45,7 +46,7 @@ function FilterField() {
         class={styles.input}
         type="text"
         aria-label="Filter"
-        placeholder="Filter, for example mle or coap"
+        placeholder={hint}
         autocomplete="off"
         autocapitalize="off"
         spellcheck={false}
@@ -78,14 +79,16 @@ export function FilterBar({ compact }: { compact: boolean }) {
   const { quick, counts, following } = captureDecode;
   const { matched, held } = counts.value;
   const follow = following.value;
+  const capturing = captureSession.phase.value === 'capturing';
   return (
     <div class={`${styles.bar} ${compact ? styles.compact : ''}`}>
       <div class={styles.typed}>
-        <FilterField />
+        <FilterField hint={`Filter, for example ${compact ? 'mle' : 'mle or coap'}`} />
+        {compact && (capturing ? <MoreSheet /> : <Button onClick={openKeys}>Keys</Button>)}
         {!compact && (
           <>
             <Button onClick={openKeys}>Keys</Button>
-            {captureSession.phase.value === 'capturing' && (
+            {capturing && (
               <Button onClick={() => setFollowing(!follow)}>
                 {follow ? 'Pause list' : 'Follow new frames'}
               </Button>

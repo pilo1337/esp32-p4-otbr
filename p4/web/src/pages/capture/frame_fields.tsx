@@ -103,7 +103,7 @@ export function FrameFields({ view, selected, onSelect, onReference, onBytes }: 
   return (
     <div
       ref={tree}
-      class={styles.tree}
+      class={`${styles.tree} ${onBytes ? styles.compact : ''}`}
       role="tree"
       aria-label={`Fields of frame ${view.number}`}
       aria-activedescendant={items[now] ? `${id}-${items[now].path}` : undefined}
@@ -128,7 +128,11 @@ export function FrameFields({ view, selected, onSelect, onReference, onBytes }: 
             aria-selected={i === now}
             aria-expanded={field.children.length > 0 ? open.has(path) : undefined}
             style={{ '--level': level - 1 }}
-            onClick={() => onSelect(field)}
+            onClick={() => {
+              onSelect(field);
+              // On a phone the arrow is too small to be the only way.
+              if (onBytes && field.children.length > 0) toggle(item);
+            }}
           >
             {field.children.length > 0 ? (
               <span

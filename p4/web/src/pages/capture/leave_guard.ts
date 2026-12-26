@@ -39,6 +39,12 @@ export function openFrame(): void {
   push(FRAME);
 }
 
+/** Back to the list, as the browser's Back. */
+export function closeFrame(): void {
+  if (entry().frame) history.back();
+  else frameOpen.value = false;
+}
+
 function onPopState(e: PopStateEvent): void {
   if (passing) {
     passing = false;

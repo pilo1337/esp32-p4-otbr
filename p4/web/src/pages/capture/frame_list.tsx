@@ -9,16 +9,43 @@ import {
   setFollowing,
   showRows,
 } from './capture_decode';
+import { captureSession } from './capture_session';
 import styles from './frame_list.module.css';
+import { openFrame } from './leave_guard';
 
 /** Pixels. Rows are placed by it, so the style sheet must not let them grow. */
-const ROW = 34;
+const WIDE_ROW = 34;
+const PHONE_ROW = 61;
 /** Rows drawn above and below those in view. */
 const AROUND = 10;
 const COLUMNS = ['No.', 'Time', 'Source', 'Destination', 'Protocol', 'RSSI', 'Info'];
 const LEFT_OUT = 'Left out of decoding';
 
-function FrameRow({ id, row, index, chosen }: FrameRowProps) {
+/**
+ * Where the list was when it went away, in rows, for the frame's screen on a phone and for a phone that is turned.
+ * `moved` is what the rows had moved by then.
+ */
+let left: { capture: number | null; rows: number; moved: number } | null = null;
+
+function PhoneCells({ row }: { row: ListRow }) {
+  const { number, time, source, destination, protocol, rssi, info, withheld } = row;
+  return (
+    <>
+      <span class={styles.line} role="gridcell">
+        <span class="visually-hidden">Frame {number} </span>
+        <span class={styles.protocol}>{protocol}</span>{' '}
+        <span class={withheld ? styles.leftOut : styles.info}>{withheld ? LEFT_OUT : info}</span>
+      </span>
+      <span class={`${styles.line} ${styles.second}`} role="gridcell">
+        <span class={styles.info}>{[source, destination].filter(Boolean).join(' → ')}</span>
+        <span>{rssi}</span>
+        <span>{time.toFixed(3)} s</span>
+      </span>
+    </>
+  );
+}
+
+function FrameRow({ id, row, index, chosen, compact, onOpen }: FrameRowProps) {
   const { number, time, source, destination, protocol, rssi, info, withheld } = row;
   const cells = [number, time.toFixed(3), source, destination, protocol, rssi.replace(/ dBm$/, '')];
   return (
@@ -27,23 +54,39 @@ function FrameRow({ id, row, index, chosen }: FrameRowProps) {
       id={id}
       class={styles.row}
       role="row"
-      aria-rowindex={index + 2}
+      aria-rowindex={index + (compact ? 1 : 2)}
       aria-selected={chosen}
-      style={{ top: `${index * ROW}px` }}
-      onClick={() => selectFrame(number)}
+      style={{ top: `${index * (compact ? PHONE_ROW : WIDE_ROW)}px` }}
+      onClick={() => {
+        selectFrame(number);
+        onOpen?.();
+      }}
     >
-      {cells.map((text, i) => (
-        <span key={COLUMNS[i]} role="gridcell">
-          {text}
-        </span>
-      ))}
-      <span role="gridcell" class={withheld ? styles.leftOut : undefined}>
-        {withheld ? LEFT_OUT : info}
-      </span>
+      {compact ? (
+        <PhoneCells row={row} />
+      ) : (
+        <>
+          {cells.map((text, i) => (
+            <span key={COLUMNS[i]} role="gridcell">
+              {text}
+            </span>
+          ))}
+          <span role="gridcell" class={withheld ? styles.leftOut : undefined}>
+            {withheld ? LEFT_OUT : info}
+          </span>
+        </>
+      )}
     </div>
   );
 }
-type FrameRowProps = { id: string; row: ListRow; index: number; chosen: boolean };
+type FrameRowProps = {
+  id: string;
+  row: ListRow;
+  index: number;
+  chosen: boolean;
+  compact: boolean;
+  onOpen: (() => void) | undefined;
+};
 
 /**
  * The matching frames. It scrolls as long as all of them but holds only the rows around those in view, which it asks
@@ -59,7 +102,9 @@ export function FrameList({ compact }: { compact: boolean }) {
   const chosen = selected.value;
   const follow = following.value;
 
-  const inHeight = Math.max(0, height - ROW);
+  const ROW = compact ? PHONE_ROW : WIDE_ROW;
+  const head = compact ? 0 : 1;
+  const inHeight = Math.max(0, height - head * ROW);
   const fitting = Math.max(1, Math.floor(inHeight / ROW));
   const count = Math.ceil(inHeight / ROW) + 2 * AROUND;
 
@@ -94,7 +139,16 @@ export function FrameList({ compact }: { compact: boolean }) {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    const capture = captureSession.startedAt.peek();
+    if (left && left.capture === capture && !following.peek()) {
+      const at = (left.rows + rows.peek().moved - left.moved) * ROW;
+      el.scrollTop = at;
+      own.current = el.scrollTop;
+    }
+    return () => {
+      observer.disconnect();
+      left = { capture, rows: el.scrollTop / ROW, moved: movedBefore.current };
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -103,7 +157,7 @@ export function FrameList({ compact }: { compact: boolean }) {
 
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || height === 0) return;
     const shifted = moved - movedBefore.current;
     movedBefore.current = moved;
     const byPerson = Math.abs(top - own.current) >= 1;
@@ -135,6 +189,11 @@ export function FrameList({ compact }: { compact: boolean }) {
       Home: -Infinity,
       End: Infinity,
     };
+    if (e.key === 'Enter' && compact && chosen) {
+      e.preventDefault();
+      openFrame();
+      return;
+    }
     const by = steps[e.key];
     if (by === undefined) return;
     e.preventDefault();
@@ -156,19 +215,21 @@ export function FrameList({ compact }: { compact: boolean }) {
       role="grid"
       aria-label="Frames"
       aria-readonly="true"
-      aria-rowcount={matched + 1}
+      aria-rowcount={matched + head}
       aria-activedescendant={active ? rowId(chosen.number) : undefined}
       tabIndex={0}
       onScroll={scrolled}
       onKeyDown={onKeyDown}
     >
-      <div class={styles.head} role="row" aria-rowindex={1} style={{ height: `${ROW}px` }}>
-        {COLUMNS.map((name) => (
-          <span key={name} role="columnheader">
-            {name}
-          </span>
-        ))}
-      </div>
+      {!compact && (
+        <div class={styles.head} role="row" aria-rowindex={1} style={{ height: `${ROW}px` }}>
+          {COLUMNS.map((name) => (
+            <span key={name} role="columnheader">
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
       <div class={styles.body} role="rowgroup" style={{ height: `${matched * ROW}px` }}>
         {items.map((row, i) => (
           <FrameRow
@@ -177,6 +238,8 @@ export function FrameList({ compact }: { compact: boolean }) {
             row={row}
             index={from + i}
             chosen={row.number === chosen?.number}
+            compact={compact}
+            onOpen={compact ? openFrame : undefined}
           />
         ))}
       </div>

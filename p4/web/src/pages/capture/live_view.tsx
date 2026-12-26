@@ -1,85 +1,21 @@
-import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { monotonicMs } from '../../lib/clock';
-import { formatRemaining } from '../../lib/format';
-import { status } from '../../state/board';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { MessageLine } from '../../ui/message_line';
-import { captureDecode, clearFilters, selectFrame, showNotDecrypted } from './capture_decode';
+import { captureDecode, clearFilters, showNotDecrypted } from './capture_decode';
 import { CaptureEnd } from './capture_end';
-import { captureSession, restartAnalyzer, savePcap, stopCapture } from './capture_session';
+import { captureSession, restartAnalyzer, savePcap } from './capture_session';
+import { CaptureStatus, channelText } from './capture_status';
 import { FilterBar } from './filter_bar';
-import { FrameBytes } from './frame_bytes';
-import { FrameFields } from './frame_fields';
+import { FrameDetails } from './frame_details';
 import { FrameList } from './frame_list';
-import type { FieldView, FrameView } from './frame_refs';
 import { DEFAULT_LIMITS } from './frame_window';
 import { KeysDialog, openKeys } from './keys_dialog';
 import styles from './live_view.module.css';
 import { frames, number } from './texts';
 
-/** The channel of the capture. The board knows it when it was left to the board. */
-const channelText = () =>
-  captureSession.channel.value || String(status.value?.sniffer?.channel ?? '');
-
-function TimeLeft() {
-  const [now, setNow] = useState(() => monotonicMs());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(monotonicMs()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const { startedAt, duration } = captureSession;
-  const passed = Math.max(0, now - (startedAt.value ?? now)) / 1000;
-  return <>{formatRemaining(duration.value - passed)}</>;
-}
-
-function Fact({ label, children }: { label: string; children: ComponentChildren }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-/** The running capture: what it does, and the way to stop it. */
-function CaptureStatus() {
-  const [stopping, setStopping] = useState(false);
-  const stopped = captureSession.analyzer.value === 'stopped';
-  return (
-    <div class={styles.status}>
-      <h2 class={styles.state} tabIndex={-1} data-status>
-        <Chip tone={stopped ? 'warn' : 'ok'}>{stopped ? 'Capturing, not decoding' : 'Live'}</Chip>
-      </h2>
-      <dl class={styles.facts}>
-        <Fact label="Channel">{channelText()}</Fact>
-        <Fact label="Time left">
-          <TimeLeft />
-        </Fact>
-        <Fact label="Frames">{number(captureDecode.counts.value.received)}</Fact>
-        <Fact label="Dropped">{number(captureSession.drops.value)}</Fact>
-      </dl>
-      <div class={styles.actions}>
-        {!stopped && <Button onClick={savePcap}>Save .pcap</Button>}
-        <Button
-          variant={stopped ? 'plain' : 'primary'}
-          aria-disabled={stopping}
-          onClick={() => {
-            if (stopping) return;
-            setStopping(true);
-            void stopCapture().finally(() => setStopping(false));
-          }}
-        >
-          {stopping ? 'Stopping…' : 'Stop capture'}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /** The analyzer stopped: what that means for the frames, and the way to start it again. */
-function AnalyzerStopped() {
+function AnalyzerStopped({ compact }: { compact: boolean }) {
   const { stopped, phase } = captureSession;
   const running = phase.value === 'capturing';
   const silent = stopped.value?.cause === 'silent';
@@ -89,7 +25,7 @@ function AnalyzerStopped() {
         <h2 class={styles.title} tabIndex={-1}>
           The packet analyzer stopped
         </h2>
-        <Chip tone="bad">Not decoding</Chip>
+        {!compact && <Chip tone="bad">Not decoding</Chip>}
       </div>
       {running ? (
         <p>
@@ -119,11 +55,15 @@ function AnalyzerStopped() {
   );
 }
 
-/** What a person must know to read the list: frames that are missing, unread or not decoded yet. */
-function Notes({ again }: { again: boolean }) {
+/**
+ * What a person must know to read the list: frames that are missing, unread or not decoded yet. On a phone "More" has
+ * the number of the unread ones while a capture runs.
+ */
+function Notes({ again, compact }: { again: boolean; compact: boolean }) {
   const { received, gone, undecoded, withheld, notDecrypted } = captureDecode.counts.value;
   const drops = captureSession.drops.value;
   const stopped = captureSession.analyzer.value === 'stopped';
+  const running = captureSession.phase.value === 'capturing';
   const last = received - undecoded;
   const one = undecoded === 1;
   return (
@@ -131,7 +71,7 @@ function Notes({ again }: { again: boolean }) {
       {again && (
         <p class={styles.muted} tabIndex={-1} data-analyzer>
           Decoding the frames again.
-          {captureSession.phase.value === 'capturing' && ' The capture goes on.'}
+          {running && ' The capture goes on.'}
         </p>
       )}
       {stopped && undecoded > 0 && (
@@ -156,7 +96,7 @@ function Notes({ again }: { again: boolean }) {
           {`${frames(withheld)} stopped the analyzer and ${withheld === 1 ? 'is' : 'are'} not decoded. "Save .pcap" has ${withheld === 1 ? 'it' : 'them'}.`}
         </p>
       )}
-      {!stopped && notDecrypted > 0 && (
+      {!stopped && !(compact && running) && notDecrypted > 0 && (
         <div class={styles.unread}>
           <p>
             {notDecrypted === 1
@@ -172,14 +112,14 @@ function Notes({ again }: { again: boolean }) {
 }
 
 /** The list, and in its place the reason why it is empty. */
-function Frames() {
+function Frames({ compact }: { compact: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const { received, held, matched, undecoded } = captureDecode.counts.value;
   const stopped = captureSession.analyzer.value === 'stopped';
   const nothing = !stopped && matched === 0 && held > 0 && undecoded < held;
   return (
     <div ref={box} class={`${styles.frames} ${stopped ? styles.muted : ''}`}>
-      <FrameList compact={false} />
+      <FrameList key={String(compact)} compact={compact} />
       {received === 0 && captureSession.phase.value === 'capturing' && (
         <p class={styles.empty}>
           {`No frames yet on channel ${channelText()}. Frames appear here as devices send them.`}
@@ -207,54 +147,15 @@ function Frames() {
   );
 }
 
-/** The fields and bytes of the selected frame. */
-function FrameDetails() {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [chosen, setChosen] = useState<{ view: FrameView; field: FieldView } | null>(null);
-  const frame = captureDecode.selected.value;
-  if (!frame)
-    return captureDecode.counts.value.matched > 0 ? (
-      <p class={styles.muted}>Select a frame to see its fields and bytes.</p>
-    ) : null;
-
-  const { view, gone, failed } = frame;
-  const field = chosen !== null && chosen.view === view ? chosen.field : null;
-  const waits = !view && !gone && !failed && captureSession.analyzer.value === 'stopped';
-  return (
-    <div class={styles.detail}>
-      <div class={styles.column}>
-        <h2 ref={heading} class={styles.title} tabIndex={-1}>
-          Frame {frame.number}
-        </h2>
-        {gone && <p class={styles.muted}>This frame has left the page.</p>}
-        {failed && <p class={styles.muted}>This frame could not be decoded.</p>}
-        {waits && <p class={styles.muted}>Restart the analyzer to see the fields of this frame.</p>}
-        {view && (
-          <FrameFields
-            key={view.number}
-            view={view}
-            selected={field}
-            onSelect={(next) => setChosen({ view, field: next })}
-            onReference={(other) => {
-              // The tree of this frame goes away.
-              heading.current?.focus();
-              selectFrame(other);
-            }}
-          />
-        )}
-      </div>
-      {view && (
-        <div class={styles.column}>
-          <h2 class={styles.title}>Bytes</h2>
-          <FrameBytes key={view.number} view={view} selected={field} perRow={16} />
-        </div>
-      )}
-    </div>
-  );
-}
+type LiveViewProps = {
+  /** For a phone: a frame opens on a screen of its own, in place of this. */
+  compact: boolean;
+  /** Whether that screen was just closed: the focus goes back to its frame. */
+  returning: boolean;
+};
 
 /** A capture on this page, while it runs and after it: its status, its frames, and one of them in detail. */
-export function LiveView() {
+export function LiveView({ compact, returning }: LiveViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const { phase, analyzer, line } = captureSession;
   const running = phase.value === 'capturing';
@@ -271,7 +172,7 @@ export function LiveView() {
   const onAnalyzer = hasFocus(find('[data-analyzer]')) || hasFocus(find('[data-filters]'));
   const onStatus = hasFocus(find('[data-status]')?.parentElement);
 
-  useLayoutEffect(() => find('[data-status]')?.focus(), []);
+  useLayoutEffect(() => find(returning ? '[role="grid"]' : '[data-status]')?.focus(), []);
   useLayoutEffect(() => {
     if (!running && onStatus) find('[data-status]')?.focus();
   }, [running]);
@@ -283,20 +184,21 @@ export function LiveView() {
 
   return (
     <div ref={box} class={styles.live}>
-      {stopped && <AnalyzerStopped />}
+      {stopped && !compact && <AnalyzerStopped compact={false} />}
       <section class={styles.panel} aria-label="Frames">
-        {running ? <CaptureStatus /> : <CaptureEnd />}
+        {running ? <CaptureStatus compact={compact} /> : <CaptureEnd />}
+        {stopped && compact && <AnalyzerStopped compact />}
         <MessageLine text={line.value?.text ?? ''} tone={line.value?.error ? 'error' : 'plain'} />
-        <Notes again={again} />
+        <Notes again={again} compact={compact} />
         {(running || received > 0) && (
           <>
             {!stopped && (
               <div data-filters>
-                <FilterBar compact={false} />
+                <FilterBar compact={compact} />
               </div>
             )}
-            <Frames />
-            <FrameDetails />
+            <Frames compact={compact} />
+            {!compact && <FrameDetails />}
           </>
         )}
       </section>

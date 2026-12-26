@@ -52,9 +52,10 @@ function clausesOf(filter: string): string[] {
 }
 
 function matches(frame: FakeFrame, clause: string): boolean {
-  const number = /^frame\.number (<=|<|>) (\d+)$/.exec(clause);
+  const number = /^frame\.number (<=|<|>|==) (\d+)$/.exec(clause);
   if (number) {
     const n = Number(number[2]);
+    if (number[1] === '==') return frame.number === n;
     if (number[1] === '>') return frame.number > n;
     return number[1] === '<' ? frame.number < n : frame.number <= n;
   }

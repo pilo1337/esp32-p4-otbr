@@ -1,5 +1,6 @@
 .bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -67,4 +68,27 @@
     color: HighlightText;
     forced-color-adjust: none;
   }
+}
+
+/* A phone: the quick filters scroll sideways, up to the edges. */
+.compact .quick {
+  flex: 0 0 calc(100% + 2 * var(--space-3));
+  flex-wrap: nowrap;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 2px var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.compact .chip {
+  flex: none;
+  min-height: 36px;
+}
+
+.compact .input {
+  min-height: 44px;
+}
+
+.compact .count {
+  margin-left: 0;
 }

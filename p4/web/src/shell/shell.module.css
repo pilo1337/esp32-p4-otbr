@@ -33,7 +33,8 @@
 @media (max-width: 699.98px) {
   .main {
     padding: var(--space-3) var(--space-2);
-    overflow-x: hidden;
+    /* Not hidden: that would make this scroll, and nothing in it could stay in view. */
+    overflow-x: clip;
   }
 }
 

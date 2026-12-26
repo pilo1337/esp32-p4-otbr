@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { monotonicMs } from '../../lib/clock';
+import { PHONE_QUERY, useMedia } from '../../lib/media';
 import { lastAnswerAt, status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
@@ -7,11 +8,14 @@ import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
 import { Announcer } from './announcer';
+import { captureDecode } from './capture_decode';
 import styles from './capture_page.module.css';
 import { captureSession, stopCapture } from './capture_session';
 import { LeaveDialog } from './leave_dialog';
+import { frameOpen } from './leave_guard';
 import { LiveView } from './live_view';
 import { activeView, threadNotice } from './logic';
+import { PhoneFrame } from './phone_view';
 import { type Choice, FIRST_CHOICE, SetupView } from './setup_view';
 
 /** Seconds since the store's last answer, ticking each second while a capture runs. */
@@ -52,13 +56,24 @@ export function CapturePage() {
     wasLive.current = live;
   }, [live]);
 
+  const phone = useMedia(PHONE_QUERY);
+  const frame = phone && frameOpen.value ? captureDecode.selected.value : null;
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    returning.current = frame !== null;
+  });
+
   if (live)
     return (
       <div ref={page} class={`${styles.page} ${styles.live}`}>
         <Announcer key="announcer" />
         <LeaveDialog key="leave" />
-        <h1 class={styles.title}>Packet capture</h1>
-        <LiveView />
+        <h1 class={phone ? 'visually-hidden' : styles.title}>Packet capture</h1>
+        {frame ? (
+          <PhoneFrame frame={frame} />
+        ) : (
+          <LiveView compact={phone} returning={returning.current} />
+        )}
       </div>
     );
 

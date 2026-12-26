@@ -154,22 +154,73 @@
   color: var(--muted);
 }
 
-.detail {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 29rem);
-  gap: var(--space-3);
-  align-items: start;
+.short {
+  font-variant-numeric: tabular-nums;
 }
 
-.column {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
+/* Edge to edge, and the list takes what is left of the screen. */
+@media (max-width: 699.98px) {
+  .live,
+  .panel,
+  .frames {
+    display: flex;
+    flex-direction: column;
+  }
 
-/* The bytes go under the fields before these get too narrow to read. */
-@media (max-width: 999.98px) {
-  .detail {
-    grid-template-columns: minmax(0, 1fr);
+  .live {
+    min-height: calc(100dvh - 60px);
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  }
+
+  .panel,
+  .frames {
+    flex: 1;
+  }
+
+  .panel {
+    padding: 0 var(--space-3);
+    border-radius: 0;
+  }
+
+  .panel button {
+    min-height: 44px;
+  }
+
+  .status {
+    gap: var(--space-2);
+    margin: 0 calc(-1 * var(--space-3));
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .info {
+    margin-right: calc(-1 * var(--space-3));
+    margin-left: calc(-1 * var(--space-3));
+    padding: var(--space-2) var(--space-3);
+    border-radius: 0;
+  }
+
+  .ending {
+    flex-basis: 100%;
+  }
+
+  .ends,
+  .stopped .buttons {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stopped .buttons {
+    grid-template-columns: 1fr;
+  }
+
+  .frames {
+    margin: 0 calc(-1 * var(--space-3));
+    border-top: 1px solid var(--rule);
+  }
+
+  .empty {
+    top: 0;
+    padding: var(--space-3);
   }
 }

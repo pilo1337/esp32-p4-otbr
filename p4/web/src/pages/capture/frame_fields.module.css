@@ -65,3 +65,21 @@
     outline-offset: -2px;
   }
 }
+
+/* A phone: rows for a finger, and no scrolling inside the page. */
+.compact {
+  max-height: none;
+  padding: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.compact .item {
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.compact .item button {
+  min-height: 44px;
+}

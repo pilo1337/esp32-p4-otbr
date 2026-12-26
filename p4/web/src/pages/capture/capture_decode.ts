@@ -19,6 +19,8 @@ export type ListRow = Omit<FrameRow, 'number'> & {
 };
 export type Selected = {
   number: number;
+  /** Its row in the list; null until it is known. */
+  row: ListRow | null;
   /** Null until it is decoded. */
   view: FrameView | null;
   /** It has left the page. */
@@ -253,6 +255,18 @@ async function trim(a: Analyzer, w: FrameWindow): Promise<number> {
   return received;
 }
 
+function toListRow(w: FrameWindow, row: FrameRow): ListRow {
+  const toCapture = (n: number) => w.captureNumber(n);
+  const number = toCapture(row.number);
+  return {
+    ...row,
+    number,
+    time: w.timeOf(row.number),
+    info: translateText(row.info, toCapture),
+    withheld: w.isWithheld(number),
+  };
+}
+
 /** Shows the rows the list wants. `opening`: what the opening it belongs to found out. */
 async function askRows(
   a: Analyzer,
@@ -276,7 +290,6 @@ async function askRows(
   if (answer.rows.length === 0 && answer.matched > 0 && count > 0)
     answer = await ask(a, w, a.rows(filter, 'end', count));
 
-  const toCapture = (n: number) => w.captureNumber(n);
   batch(() => {
     if (opening.decoded !== undefined) {
       decodedUpTo = opening.decoded;
@@ -284,15 +297,13 @@ async function askRows(
     }
     rows.value = {
       from: answer.from,
-      items: answer.rows.map((row) => ({
-        ...row,
-        number: toCapture(row.number),
-        time: w.timeOf(row.number),
-        info: translateText(row.info, toCapture),
-        withheld: w.isWithheld(toCapture(row.number)),
-      })),
+      items: answer.rows.map((row) => toListRow(w, row)),
       moved: rows.peek().moved + shift,
     };
+    // With other keys it can read differently.
+    const now = selected.peek();
+    const row = rows.peek().items.find((item) => item.number === now?.number);
+    if (now && row) selected.value = { ...now, row };
     rowsWait = wanted.asked !== asked;
     wanted.from = rowsWait ? Math.max(0, wanted.from + shift) : answer.from;
     shift = 0;
@@ -335,14 +346,21 @@ async function step(a: Analyzer, w: FrameWindow, captureNumber: number): Promise
   const row = answer.rows[0];
   // Another frame was selected meanwhile.
   if (!row || selected.peek()?.number !== captureNumber) return;
-  select(w.captureNumber(row.number), { before: index, matches: true });
+  select(w.captureNumber(row.number), { before: index, matches: true }, toListRow(w, row));
 }
 
 async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
   fieldsWait = false;
   const number = w.analyzerNumber(captureNumber);
-  if (number === null || failed.has(captureNumber) || w.isWithheld(captureNumber)) return;
+  if (number === null) return;
   const still = () => selected.peek()?.number === captureNumber;
+  if (!selected.peek()?.row) {
+    const answer = await ask(a, w, a.rows(`frame.number == ${number}`, 0, 1));
+    const row = answer.rows[0];
+    const now = selected.peek();
+    if (row && now && still()) selected.value = { ...now, row: toListRow(w, row) };
+  }
+  if (failed.has(captureNumber) || w.isWithheld(captureNumber)) return;
   try {
     const detail = await ask(a, w, a.frame(number));
     const now = selected.peek();
@@ -406,11 +424,12 @@ export function setFollowing(on: boolean): void {
   want(rows.peek().from, wanted.count);
 }
 
-function select(number: number, at: typeof place): void {
+function select(number: number, at: typeof place, row: ListRow | null = null): void {
   place = at;
   fieldsWait = true;
   selected.value = {
     number,
+    row: row ?? rows.peek().items.find((item) => item.number === number) ?? null,
     view: null,
     gone: false,
     failed: failed.has(number) || window?.isWithheld(number) === true,

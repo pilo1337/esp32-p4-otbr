@@ -2,12 +2,12 @@ import { useState } from 'preact/hooks';
 import { durationText } from '../../lib/format';
 import { status } from '../../state/board';
 import { Button } from '../../ui/button';
-import { Chip } from '../../ui/chip';
 import { Modal } from '../../ui/modal';
 import { captureDecode } from './capture_decode';
 import { captureSession, newCapture, savePcap } from './capture_session';
+import { StateChip } from './capture_status';
 import styles from './live_view.module.css';
-import { frames } from './texts';
+import { frames, number } from './texts';
 
 /** What the board says about Thread since the capture ended. */
 function threadText(lost: boolean): string {
@@ -43,7 +43,7 @@ function endText(): string {
     const seconds = Math.round(((endedAt.value ?? 0) - (startedAt.value ?? 0)) / 1000);
     parts.push(`${frames(received)} in ${durationText(seconds)}.`);
   }
-  if (gone > 0) parts.push(`The newest ${held.toLocaleString('en-US')} are still here.`);
+  if (gone > 0) parts.push(`The newest ${number(held)} are still here.`);
   if (lost) parts.push('This also happens when a phone locks or a computer goes to sleep.');
   parts.push(threadText(lost));
   return parts.filter(Boolean).join(' ');
@@ -53,16 +53,14 @@ function endText(): string {
 export function CaptureEnd() {
   const [asking, setAsking] = useState(false);
   const { held } = captureDecode.counts.value;
-  const early =
-    captureSession.end.value === 'radio_fault' || captureSession.end.value === 'connection';
   const keep = () => setAsking(false);
   return (
     <div class={styles.status}>
       <h2 class={styles.state} tabIndex={-1} data-status>
-        <Chip tone={early ? 'bad' : 'plain'}>{early ? 'Ended early' : 'Ended'}</Chip>
+        <StateChip compact={false} />
       </h2>
       <p class={styles.ending}>{endText()}</p>
-      <div class={styles.actions}>
+      <div class={`${styles.actions} ${styles.ends}`}>
         <Button onClick={savePcap}>Save .pcap</Button>
         <Button
           variant="primary"
