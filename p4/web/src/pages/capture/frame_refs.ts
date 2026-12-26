@@ -26,6 +26,9 @@ export function translateText(text: string, toCapture: (n: number) => number): s
 /** Times that count from the first frame of the analyzer's file, or from the frame before in it. */
 const TIMES_IN_FILE = /^Time (since reference or first frame|delta from previous)/;
 
+/** Filters with a number that counts within the analyzer's file: they mean other frames once some have left. */
+const COUNTS_IN_FILE = /^frame\.(number|time_relative|time_delta\w*) /;
+
 export function frameView(detail: FrameDetail, window: FrameWindow): FrameView {
   const toCapture = (n: number) => window.captureNumber(n);
 
@@ -41,6 +44,7 @@ export function frameView(detail: FrameDetail, window: FrameWindow): FrameView {
         length,
         view,
         reference: null,
+        filter: COUNTS_IN_FILE.test(field.filter) ? '' : field.filter,
         children,
       };
     const number = toCapture(reference);
@@ -50,6 +54,7 @@ export function frameView(detail: FrameDetail, window: FrameWindow): FrameView {
       length,
       view,
       reference: { number, onPage: window.analyzerNumber(number) !== null },
+      filter: '',
       children,
     };
   };

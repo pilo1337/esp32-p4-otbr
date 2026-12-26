@@ -7,6 +7,7 @@ import { FrameBytes } from './frame_bytes';
 import { FrameState, useField } from './frame_details';
 import { FrameFields } from './frame_fields';
 import { closeFrame } from './leave_guard';
+import { PacketFilters } from './packet_filter_dialog';
 import styles from './phone_view.module.css';
 import { TabRow } from './tab_row';
 
@@ -60,6 +61,9 @@ export function PhoneFrame({ frame }: { frame: Selected }) {
           <p>{[row.rssi, `${row.time.toFixed(3)} s`].filter(Boolean).join(', ')}</p>
         </div>
       )}
+      <div class={styles.filter}>
+        <PacketFilters frame={frame} field={field} onApplied={closeFrame} />
+      </div>
       <FrameState frame={frame} />
       {view && (
         <>
@@ -86,6 +90,7 @@ export function PhoneFrame({ frame }: { frame: Selected }) {
                   heading.current?.focus();
                   selectFrame(other);
                 }}
+                onFiltered={closeFrame}
                 onBytes={() => {
                   setTab(BYTES);
                   // The pressed button goes away with the fields.

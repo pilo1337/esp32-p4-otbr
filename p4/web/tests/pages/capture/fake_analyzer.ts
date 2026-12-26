@@ -69,6 +69,9 @@ function matches(frame: FakeFrame, clause: string): boolean {
       (clause.includes('(mle || ') && (frame.flags & CONTROL) !== 0)
     );
   }
+  // No other frame tells more about a device.
+  if (/ and wpan\.src(16|64) /.test(`${clause} `)) return false;
+  if (/wpan\.|icmpv6|ipv6\./.test(clause)) return true;
   throw new Error(`the fake analyzer does not know ${clause}`);
 }
 
@@ -171,6 +174,7 @@ export function fakeAnalyzer(): FakeAnalyzer {
             length: 1,
             view: 0,
             reference: number - 1,
+            filter: '',
             children: [],
           },
         ],

@@ -22,12 +22,13 @@ function trimmed(): FrameWindow {
   window.trim(window.leavingUpTo, [2]);
   return window;
 }
-const field = (label: string, reference: number | null = null): FrameField => ({
+const field = (label: string, reference: number | null = null, filter = ''): FrameField => ({
   label,
   start: 0,
   length: 0,
   view: 0,
   reference,
+  filter,
   children: [],
 });
 const detail = (...fields: FrameField[]): FrameDetail => ({ number: 3, views: [], fields });
@@ -78,6 +79,21 @@ describe('frame_refs', () => {
       it('leaves the same number elsewhere in the text alone', () => {
         const view = frameView(detail(field('Frame: 4, payload: 4-95 (4 bytes)', 4)), trimmed());
         expect(view.fields[0]?.label).toBe('Frame: 103, payload: 4-95 (4 bytes)');
+      });
+    });
+
+    describe('On the filters of the fields', () => {
+      it('keeps them, except those that hold a number of the analyzer’s file', () => {
+        const view = frameView(
+          detail(
+            field('Hop Limit: 64', null, 'ipv6.hlim == 64'),
+            field('Response To: 4', 4, 'icmpv6.resp_to == 4'),
+            field('Frame Number: 4', null, 'frame.number == 4'),
+            field('Time since reference or first frame: 2 s', null, 'frame.time_relative == 2.0'),
+          ),
+          trimmed(),
+        );
+        expect(view.fields.map((f) => f.filter)).toEqual(['ipv6.hlim == 64', '', '', '']);
       });
     });
 

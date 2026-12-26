@@ -27,6 +27,13 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
   [display filters](https://www.wireshark.org/docs/wsug_html_chunked/ChWorkBuildDisplayFilterSection.html), such as
   `ipv6.addr == fe80::1` or `coap`. The buttons below it hide or show common kinds of frames; acks and beacons are
   hidden at first. **Filter help** has examples you can use with one press.
+- **Filter by this frame**, above the fields, makes the filter for you. It lists what the frame has: its sender, receiver,
+  type and protocol, the two devices together, and the selected field. The plus shows only such frames (Include), the
+  minus leaves them out (Exclude). Each choice is added to the filter box, where you can change it. A right-click on a
+  frame in the list opens it too.
+    - Sender and receiver are the devices on the radio link, matched by both RLOC and EUI64. The EUI64 is learned from
+      other frames, so it can be missing at first.
+    - When a router passed the frame on, the **Original sender** and **Final receiver** have lines of their own.
 - **Save .pcap** saves the frames on the page for Wireshark, during the capture or after it.
 - **Dropped** counts frames lost because the computer read too slowly.
 

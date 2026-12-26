@@ -214,6 +214,74 @@ test.describe('capture', () => {
     });
   }
 
+  test.describe('filter by this frame', () => {
+    const dialog = (page: Page) => page.getByRole('dialog', { name: 'Filter by frame 34' });
+    const filter = (page: Page) => page.getByRole('textbox', { name: 'Filter' });
+
+    test('includes a sender by both addresses and then excludes a type', async ({ page }) => {
+      await capture(page);
+      await row(page, 34).click();
+      await button(page, 'Filter by this frame').click();
+      await expect(dialog(page).getByText('Ping reply')).toBeVisible();
+      // The frame has only the short address of its receiver: another one tells the EUI64.
+      await expect(
+        dialog(page).getByText('0x0800 · 02:00:00:00:00:00:0b:02').first(),
+      ).toBeVisible();
+      await expect(dialog(page).getByText(/not known yet|Looking for/)).toBeHidden();
+      await dialog(page).getByRole('button', { name: 'Include sender', exact: true }).click();
+      await expect(dialog(page)).toBeHidden();
+      const sender = '(wpan.src16 == 0x0400 or wpan.src64 == 02:00:00:00:00:00:0a:01)';
+      await expect(filter(page)).toHaveValue(sender);
+      await expect(row(page, 31)).toBeHidden();
+      // It has only the EUI64 of its sender.
+      await list(page).evaluate((el) => el.scrollTo(0, 0));
+      await expect(row(page, 1)).toBeVisible();
+
+      await button(page, 'Filter by this frame').click();
+      await dialog(page).getByRole('button', { name: 'Exclude type', exact: true }).click();
+      await expect(filter(page)).toHaveValue(`${sender} and not (icmpv6.type == 129)`);
+      await expect(row(page, 34)).toBeHidden();
+      await expect(row(page, 29)).toBeVisible();
+    });
+
+    test('a right-click opens it, and a selected field filters by its value', async ({ page }) => {
+      await capture(page);
+      await row(page, 34).click({ button: 'right' });
+      await expect(dialog(page).getByText('Ping reply')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toBeHidden();
+      await page.getByRole('treeitem', { name: /^Type: Echo/ }).click();
+      await button(page, 'Include this value').click();
+      await expect(filter(page)).toHaveValue('icmpv6.type == 129');
+      await expect(row(page, 29)).toBeHidden();
+      await expect(row(page, 31)).toBeVisible();
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+      test('a choice goes back to the list, which shows it', async ({ page }) => {
+        await capture(page);
+        await list(page).getByRole('row').filter({ hasText: 'Echo (ping) reply' }).first().tap();
+        await button(page, 'Filter by this frame').tap();
+        const box = page.getByRole('dialog');
+        await expect(box.getByText('Ping reply')).toBeVisible();
+        await expect(box.getByText(/Looking for/)).toBeHidden();
+        const target = await box.getByRole('button', { name: 'Include type' }).boundingBox();
+        expect(target?.width).toBeGreaterThanOrEqual(44);
+        expect(target?.height).toBeGreaterThanOrEqual(44);
+        await box.getByRole('button', { name: 'Include type' }).tap();
+        await expect(filter(page)).toHaveValue('icmpv6.type == 129');
+        await expect(list(page).getByText(/Echo \(ping\) request/)).toHaveCount(0);
+        await expect(
+          list(page)
+            .getByText(/Echo \(ping\) reply/)
+            .first(),
+        ).toBeVisible();
+      });
+    });
+  });
+
   test.describe('sealed frame', () => {
     /** A server that only counts who reaches it. */
     async function probe() {

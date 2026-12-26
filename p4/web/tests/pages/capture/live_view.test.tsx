@@ -15,7 +15,7 @@ import {
 import { FILTER_EXAMPLES } from '../../../src/pages/capture/filters';
 import { stubDialog, viewport } from '../../ui/dialog_stub';
 import { UNREADABLE } from './fake_analyzer';
-import { liveCapture } from './live_capture';
+import { liveCapture, PINGS } from './live_capture';
 
 const mocks = vi.hoisted(() => ({
   loadAnalyzerFiles: vi.fn(),
@@ -232,6 +232,80 @@ describe('live_view', () => {
         await click('Close');
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(decode.filterText.value).toBe('');
+      });
+    });
+
+    describe('Filter by this frame', () => {
+      const open = async () => {
+        live.set = PINGS;
+        await live.begin();
+        await live.arrive(3);
+        act(() => selectFrame(2));
+        await live.pass();
+        await click('Filter by this frame');
+      };
+      const choose = async (name: string) => {
+        fireEvent.click(within(dialog()).getByRole('button', { name }));
+        await live.pass(1000);
+      };
+
+      it('names what the frame can be filtered by, each with "Include" and "Exclude"', async () => {
+        await open();
+        const box = screen.getByRole('dialog', { name: 'Filter by frame 2' });
+        for (const name of ['sender', 'receiver', 'type', 'protocol']) {
+          expect(within(box).getByRole('button', { name: `Include ${name}` })).toBeTruthy();
+          expect(within(box).getByRole('button', { name: `Exclude ${name}` })).toBeTruthy();
+        }
+        expect(within(box).getByText('Ping reply')).toBeTruthy();
+        expect(within(box).getAllByText('0x0400 · 02:00:00:00:00:00:0a:01')).toHaveLength(2);
+      });
+
+      it('says when a device is known by one address only', async () => {
+        await open();
+        expect(within(dialog()).getByText('EUI64 not known yet')).toBeTruthy();
+      });
+
+      it('puts the choice into the filter field, adds the next one, and closes', async () => {
+        await open();
+        await choose('Include sender');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        const field = () => (screen.getByLabelText('Filter') as HTMLInputElement).value;
+        const sender = 'wpan.src16 == 0x0400 or wpan.src64 == 02:00:00:00:00:00:0a:01';
+        expect(field()).toBe(`(${sender})`);
+        expect(document.activeElement).toBe(button('Filter by this frame'));
+        await click('Filter by this frame');
+        await choose('Exclude type');
+        expect(field()).toBe(`(${sender}) and not (icmpv6.type == 129)`);
+      });
+
+      it('has the selected field too', async () => {
+        await open();
+        await click('Close');
+        fireEvent.click(screen.getByRole('treeitem', { name: /Hop Limit/ }));
+        await click('Filter by this frame');
+        expect(within(dialog()).getByText('Hop Limit: 64')).toBeTruthy();
+        await choose('Exclude selected field');
+        expect(decode.filterText.value).toBe('not (ipv6.hlim == 64)');
+      });
+
+      it('opens on a right-click on a frame in the list, and selects that frame', async () => {
+        live.set = PINGS;
+        await live.begin();
+        await live.arrive(3);
+        const row = screen.getAllByRole('row')[2] as HTMLElement;
+        expect(fireEvent.contextMenu(row)).toBe(false);
+        await live.pass();
+        expect(decode.selected.value?.number).toBe(2);
+        expect(screen.getByRole('dialog', { name: 'Filter by frame 2' })).toBeTruthy();
+        expect(within(dialog()).getByText('Ping reply')).toBeTruthy();
+      });
+
+      it('does not stay open for the next capture', async () => {
+        await open();
+        cleanup();
+        render(<CapturePage />);
+        await live.pass();
+        expect(screen.queryByRole('dialog')).toBeNull();
       });
     });
 

@@ -83,7 +83,15 @@ const outcome = (request: Promise<unknown>) =>
   );
 
 const ROW = { number: 1, source: 'a', destination: 'b', protocol: 'c', rssi: 'd', info: 'e' };
-const FIELD = { label: 'x', start: 0, length: 1, view: 0, reference: null, children: [] };
+const FIELD = {
+  label: 'x',
+  start: 0,
+  length: 1,
+  view: 0,
+  reference: null,
+  filter: 'mle',
+  children: [],
+};
 
 describe('analyzer_client', () => {
   describe('startAnalyzer', () => {

@@ -5,6 +5,7 @@ import { FrameBytes } from './frame_bytes';
 import styles from './frame_details.module.css';
 import { FrameFields } from './frame_fields';
 import type { FieldView, FrameView } from './frame_refs';
+import { PacketFilters } from './packet_filter_dialog';
 
 /** The selected field of a frame. Decoded anew, a frame has other fields. */
 export function useField(view: FrameView | null) {
@@ -66,9 +67,12 @@ export function FrameDetails() {
       data-details
     >
       <div class={styles.column}>
-        <h2 ref={heading} class={styles.title} tabIndex={-1}>
-          Frame {frame.number}
-        </h2>
+        <div class={styles.head}>
+          <h2 ref={heading} class={styles.title} tabIndex={-1}>
+            Frame {frame.number}
+          </h2>
+          <PacketFilters frame={frame} field={field} />
+        </div>
         <FrameState frame={frame} />
         {view && (
           <FrameFields

@@ -2,6 +2,7 @@
 import { act } from '@testing-library/preact';
 import { type Mock, vi } from 'vitest';
 import type { DeviceStatus } from '../../../src/api/types';
+import type { FrameField } from '../../../src/pages/capture/analyzer_types';
 import { resetDecode } from '../../../src/pages/capture/capture_decode';
 import {
   loadAnalyzer,
@@ -123,6 +124,34 @@ export function liveCapture(mocks: LiveMocks) {
   };
   return live;
 }
+
+/** A ping reply from 0x0400 to 0x0800. */
+export const PING_FIELDS: FrameField[] = [
+  ['Destination: 0x0800', 'wpan.dst16 == 0x0800'],
+  ['Source: 0x0400', 'wpan.src16 == 0x0400'],
+  ['Extended Source: 02:00:00:00:00:00:0a:01', 'wpan.src64 == 02:00:00:00:00:00:0a:01'],
+  ['Hop Limit: 64', 'ipv6.hlim == 64'],
+  ['Type: Echo (ping) reply (129)', 'icmpv6.type == 129'],
+  ['Internet Control Message Protocol v6', 'icmpv6'],
+].map(([label = '', filter = '']) => ({
+  label,
+  filter,
+  start: 0,
+  length: 1,
+  view: 0,
+  reference: null,
+  children: [],
+}));
+
+/** What makes the fake analyzer answer about pings, and take the filters made from them. */
+export const PINGS: Partial<FakeAnalyzer> = {
+  checkFilter: async () => null,
+  frame: async (number) => ({
+    number,
+    views: [{ name: 'Raw', bytes: new Uint8Array(4) }],
+    fields: PING_FIELDS,
+  }),
+};
 
 /** Lengths for scrolling, which happy-dom does not have: `height` for every element that scrolls. */
 export function stubScrolling(height: number): () => void {

@@ -119,6 +119,7 @@ function toField(value: unknown): FrameField {
     length: whole(field.length, 'length'),
     view: whole(field.view, 'view'),
     reference: field.reference === null ? null : whole(field.reference, 'reference'),
+    filter: text(field.filter, 'filter'),
     children: list(field.children, 'children', toField),
   };
 }

@@ -28,6 +28,8 @@ const PATHS = {
   pause: 'M9 5v14M15 5v14',
   follow: 'M12 4v12M7 11l5 5l5-5M7 20h10',
   key: 'M7 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M10 12h11v3M17 12v3',
+  include: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8v8M8 12h8',
+  exclude: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12h8',
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4 4',
 } as const;
 

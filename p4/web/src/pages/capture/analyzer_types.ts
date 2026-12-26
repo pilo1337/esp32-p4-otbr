@@ -24,13 +24,17 @@ export type FrameRow = {
 };
 export type RowsAnswer = { matched: number; from: number; rows: FrameRow[] };
 
-/** A line of the decoded frame: `length` bytes from `start` in the byte view `view`, and the frame it refers to. */
+/**
+ * A line of the decoded frame: `length` bytes from `start` in the byte view `view`, the frame it refers to, and the
+ * filter for its value; empty when there is none.
+ */
 export type FrameField = {
   label: string;
   start: number;
   length: number;
   view: number;
   reference: number | null;
+  filter: string;
   children: FrameField[];
 };
 export type FrameDetail = {

@@ -14,6 +14,7 @@ import { captureSession } from './capture_session';
 import { showDetails } from './frame_details';
 import styles from './frame_list.module.css';
 import { openFrame } from './leave_guard';
+import { openPacketFilters } from './packet_filter_dialog';
 
 /** Pixels. Rows are placed by it, so the style sheet must not let them grow. */
 const WIDE_ROW = 34;
@@ -67,6 +68,15 @@ function FrameRow({ id, row, index, chosen, compact, onOpen }: FrameRowProps) {
         selectFrame(number);
         onOpen();
       }}
+      onContextMenu={
+        compact
+          ? undefined
+          : (e) => {
+              e.preventDefault();
+              selectFrame(number);
+              openPacketFilters();
+            }
+      }
     >
       {compact ? (
         <PhoneCells row={row} />

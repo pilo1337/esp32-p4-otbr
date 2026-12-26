@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureDecode } from '../../../src/pages/capture/capture_decode';
+import { captureDecode, resetDecode } from '../../../src/pages/capture/capture_decode';
 import { FrameFields } from '../../../src/pages/capture/frame_fields';
 import type { FieldView, FrameView } from '../../../src/pages/capture/frame_refs';
 
@@ -11,6 +11,7 @@ const field = (label: string, more: Partial<FieldView> = {}): FieldView => ({
   length: 0,
   view: 0,
   reference: null,
+  filter: '',
   children: [],
   ...more,
 });
@@ -22,7 +23,7 @@ const VIEW: FrameView = {
     field('IEEE 802.15.4 Data'),
     field('Mesh Link Establishment', {
       children: [
-        field('Command: Advertisement (4)', { start: 5, length: 1 }),
+        field('Command: Advertisement (4)', { start: 5, length: 1, filter: 'mle.cmd == 4' }),
         field('Leader Data TLV', { children: [field('Weighting: <b>65</b>')] }),
         field('Response In: 1274', { reference: { number: 1274, onPage: true } }),
         field('Request In: 900', { reference: { number: 900, onPage: true } }),
@@ -61,6 +62,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetDecode();
   captureDecode.counts.value = { ...captureDecode.counts.peek(), gone: 0 };
 });
 
@@ -127,6 +129,24 @@ describe('frame_fields', () => {
       ]);
       expect(labels()).toContain('Request In: 900');
       expect(labels()).toContain('Earlier: 3');
+    });
+  });
+
+  describe('Field with a filter selected', () => {
+    it.each([false, true])('offers to include and to exclude its value (phone: %s)', (bytes) => {
+      render(<Fields bytes={bytes} />);
+      expect(screen.queryByRole('button', { name: 'Include this value' })).toBeNull();
+      fireEvent.click(item('Command: Advertisement (4)'));
+      fireEvent.click(screen.getByRole('button', { name: 'Include this value' }));
+      expect(captureDecode.filterText.value).toBe('mle.cmd == 4');
+      fireEvent.click(screen.getByRole('button', { name: 'Exclude this value' }));
+      expect(captureDecode.filterText.value).toBe('not (mle.cmd == 4)');
+    });
+
+    it('offers nothing for a field without a filter', () => {
+      render(<Fields />);
+      fireEvent.click(screen.getByRole('treeitem', { name: /Response In/ }));
+      expect(screen.queryByRole('button', { name: 'Include this value' })).toBeNull();
     });
   });
 

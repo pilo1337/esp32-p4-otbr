@@ -132,6 +132,19 @@ The error takes the place of the load button. The form, the keys and the rest of
 - **Not decrypted:** a line gives the count, with "Show them" and "Keys". Beside the filter
   is **Filter help**: a dialog with examples, each of which can be used with one press. It names two causes, because some frames
   stay unread even with the right key, as long as their sender is not known yet (4 of 826 in the spike).
+- **Filter by this frame** (asked for 2026-12-26): a dialog, opened by a button above the fields or a right-click on a row.
+  Its lines come from the filter Wireshark gives for each field; each has "Include" and "Exclude" as icons (the user's
+  words).
+    - Lines: sender, receiver, type, protocol, between these two devices, to or from each of them, and the selected
+      field. Type is the most telling one known, such as "MLE Advertisement"; plain data has none.
+    - Sender and receiver are the devices on the radio link, by RLOC or EUI64. What the frame lacks is looked up in other
+      frames of the same PAN when the dialog opens; until it is found, the known address is used alone and a note says so.
+    - Original sender and final receiver (Zigbee network layer, 6LoWPAN mesh header) show only when they differ. IPv6
+      addresses show when they are not made from the radio addresses: nobody can tell whose those are *(my call)*.
+    - A choice joins the typed filter with "and"; a typed "or" gets brackets. An "Include" replaces the one added before
+      for the same thing (type and protocol count as one), and takes back its "Exclude". What a person typed is never
+      replaced.
+    - On a phone the button is on the frame's own screen, and a choice goes back to the list *(my call)*.
 - **Rolling window** (sketches 7 and 15; decided by the user): the page keeps the newest frames and lets the oldest go,
   so a capture runs for its whole length. It keeps at least the newest 20,000 *(my call, reasons in section 6.6)*.
     - Once frames have left, a line says how many, and that "In a file" keeps all of them.

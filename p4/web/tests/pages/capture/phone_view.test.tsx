@@ -12,7 +12,7 @@ import { captureSession as session } from '../../../src/pages/capture/capture_se
 import { tucked } from '../../../src/state/tucked';
 import { stubDialog, viewport } from '../../ui/dialog_stub';
 import { fakeHistory } from './fake_history';
-import { liveCapture, stubScrolling } from './live_capture';
+import { liveCapture, PINGS, stubScrolling } from './live_capture';
 
 const mocks = vi.hoisted(() => ({
   loadAnalyzerFiles: vi.fn(),
@@ -41,17 +41,50 @@ const detail = (number: number): FrameDetail => ({
     { name: 'Decrypted MLE payload (9 bytes)', bytes: new TextEncoder().encode('Hi there!') },
   ],
   fields: [
-    { label: 'IEEE 802.15.4 Data', start: 0, length: 9, view: 0, reference: null, children: [] },
+    {
+      label: 'IEEE 802.15.4 Data',
+      start: 0,
+      length: 9,
+      view: 0,
+      reference: null,
+      filter: '',
+      children: [],
+    },
     {
       label: 'Mesh Link Establishment',
       start: 0,
       length: 9,
       view: 1,
       reference: null,
+      filter: '',
       children: [
-        { label: 'Command: 4', start: 8, length: 1, view: 1, reference: null, children: [] },
-        { label: 'Weighting: 65', start: 0, length: 2, view: 1, reference: null, children: [] },
-        { label: `Reply to: 1`, start: 0, length: 0, view: 0, reference: 1, children: [] },
+        {
+          label: 'Command: 4',
+          start: 8,
+          length: 1,
+          view: 1,
+          reference: null,
+          filter: '',
+          children: [],
+        },
+        {
+          label: 'Weighting: 65',
+          start: 0,
+          length: 2,
+          view: 1,
+          reference: null,
+          filter: '',
+          children: [],
+        },
+        {
+          label: `Reply to: 1`,
+          start: 0,
+          length: 0,
+          view: 0,
+          reference: 1,
+          filter: '',
+          children: [],
+        },
       ],
     },
   ],
@@ -293,6 +326,22 @@ describe('phone_view', () => {
         expect(field.closest('[role=treeitem]')?.getAttribute('aria-selected')).toBe('true');
         await press(field);
         expect(seen('Command: 4')).toBeTruthy();
+      });
+    });
+
+    describe('"Filter by this frame"', () => {
+      it('applies the choice and goes back to the list, which shows it', async () => {
+        await capture();
+        Object.assign(live.analyzer, PINGS);
+        await open(3);
+        await press(button('Filter by this frame'));
+        await press(button('Include type'));
+        await live.pass(1000);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(list()).toBeTruthy();
+        expect((screen.getByLabelText('Filter') as HTMLInputElement).value).toBe(
+          'icmpv6.type == 129',
+        );
       });
     });
 

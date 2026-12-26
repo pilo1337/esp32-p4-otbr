@@ -48,6 +48,14 @@
   overflow-wrap: anywhere;
 }
 
+.filter {
+  margin-top: var(--space-2);
+}
+
+.filter > button {
+  min-height: 44px;
+}
+
 .tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;

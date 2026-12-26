@@ -164,6 +164,7 @@ export function analyzerWorker(scope: WorkerScope): void {
     // Texts name other frames in many ways; the filter of such a field always ends in "== 6".
     reference:
       field.type === 'framenum' ? Number(/== (\d+)$/.exec(field.filter)?.[1] ?? 0) || null : null,
+    filter: field.filter,
     children: take(field.tree, toField),
   });
 

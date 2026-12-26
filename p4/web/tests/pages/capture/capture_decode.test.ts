@@ -4,6 +4,7 @@ import {
   clearFilters,
   captureDecode as decode,
   FILTER_STOPPED,
+  findAddresses,
   resetDecode,
   selectFrame,
   selectNeighbour,
@@ -12,6 +13,7 @@ import {
   showNotDecrypted,
   showRows,
   toggleQuick,
+  workingFilter,
 } from '../../../src/pages/capture/capture_decode';
 import { DEFAULT_QUICK } from '../../../src/pages/capture/filters';
 import { FrameWindow } from '../../../src/pages/capture/frame_window';
@@ -1030,6 +1032,123 @@ describe('capture_decode', () => {
       selectNeighbour(1);
       await pass(0);
       expect(decode.selected.value?.number).toBe(9);
+    });
+  });
+
+  describe('findAddresses', () => {
+    const wpan = (filter: string) => ({
+      label: filter,
+      start: 0,
+      length: 0,
+      view: 0,
+      reference: null,
+      filter,
+      children: [],
+    });
+    const EUI64 = '02:00:00:00:00:00:0b:02';
+    let filters: string[];
+
+    /** Frame 5 goes from 0x0400 to `to`, and only frame 2 tells the EUI64 of 0x0800. */
+    function network(to = '0x0800', knows = true): void {
+      const { rows, frame } = analyzer;
+      analyzer.rows = async (filter, from, count) => {
+        const answer = await rows(
+          filter.startsWith('wpan.') ? 'frame.number == 2' : filter,
+          from,
+          count,
+        );
+        if (!filter.startsWith('wpan.')) return answer;
+        filters.push(filter);
+        return knows && filter.includes('0x0800') ? answer : { matched: 0, from: 0, rows: [] };
+      };
+      analyzer.frame = async (number) => ({
+        ...(await frame(number)),
+        fields:
+          number === 2
+            ? [wpan('wpan.src16 == 0x0800'), wpan(`wpan.src64 == ${EUI64}`)]
+            : [
+                wpan('wpan.dst_pan == 0x1234'),
+                wpan(`wpan.dst16 == ${to}`),
+                wpan('wpan.src16 == 0x0400'),
+                wpan('wpan.src64 == 02:00:00:00:00:00:0a:01'),
+              ],
+      });
+    }
+    async function select(): Promise<void> {
+      arrive(9);
+      await pass(0);
+      selectFrame(5);
+      await pass(0);
+    }
+    beforeEach(() => {
+      filters = [];
+    });
+
+    it('learns the other address of a device from another frame of the same network', async () => {
+      network();
+      await select();
+      expect(filters).toEqual([]);
+      expect(decode.selected.value?.addresses).toBeNull();
+      findAddresses();
+      await pass(0);
+      expect(filters).toEqual([
+        'wpan.src16 == 0x0800 and wpan.src64 and (wpan.dst_pan == 0x1234 or wpan.src_pan == 0x1234)',
+      ]);
+      expect(decode.selected.value?.addresses).toEqual({
+        pan: '0x1234',
+        sender: { short: '0x0400', long: '02:00:00:00:00:00:0a:01' },
+        receiver: { short: '0x0800', long: EUI64 },
+      });
+    });
+
+    it('leaves out what no frame tells', async () => {
+      network('0x0800', false);
+      await select();
+      findAddresses();
+      await pass(0);
+      expect(decode.selected.value?.addresses?.receiver).toEqual({ short: '0x0800', long: null });
+    });
+
+    it('does not ask about a broadcast', async () => {
+      network('0xffff');
+      await select();
+      findAddresses();
+      await pass(0);
+      expect(filters).toEqual([]);
+      expect(decode.selected.value?.addresses?.receiver).toEqual({ short: '0xffff', long: null });
+    });
+
+    it('works when asked together with the selection', async () => {
+      network();
+      arrive(9);
+      await pass(0);
+      selectFrame(5);
+      findAddresses();
+      await pass(0);
+      expect(decode.selected.value?.addresses?.receiver.long).toBe(EUI64);
+    });
+
+    it('forgets them with the next frame selected', async () => {
+      network();
+      await select();
+      findAddresses();
+      await pass(0);
+      selectFrame(6);
+      await pass(0);
+      expect(decode.selected.value).toMatchObject({ number: 6, addresses: null });
+    });
+  });
+
+  describe('workingFilter', () => {
+    it('is the typed filter, or the last one that worked while that has a problem', async () => {
+      arrive(9);
+      await pass(0);
+      setFilter('every 3');
+      await pass(0);
+      expect(workingFilter()).toBe('every 3');
+      setFilter('nonsense');
+      await pass(0);
+      expect(workingFilter()).toBe('every 3');
     });
   });
 });

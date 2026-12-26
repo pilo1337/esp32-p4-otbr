@@ -10,6 +10,12 @@ import { currentCapture, onAnalyzer, onCapture, onFrames, reportStopped } from '
 import { composeFilter, DEFAULT_QUICK, type QuickFilter } from './filters';
 import { type FrameView, frameView, translateText } from './frame_refs';
 import type { FrameWindow } from './frame_window';
+import {
+  type Address,
+  type RadioAddresses,
+  radioAddresses,
+  teachingFilter,
+} from './packet_filters';
 
 /** `number` and `time` count from the start of the capture. */
 export type ListRow = Omit<FrameRow, 'number'> & {
@@ -23,6 +29,8 @@ export type Selected = {
   row: ListRow | null;
   /** Null until it is decoded. */
   view: FrameView | null;
+  /** Its devices, with what other frames tell about them; null until that was looked up. */
+  addresses: RadioAddresses | null;
   /** It has left the page. */
   gone: boolean;
   /** The analyzer stopped on it. */
@@ -115,6 +123,7 @@ let failed = new Set<number>();
 let filterWaits = false;
 let rowsWait = false;
 let fieldsWait = false;
+let addressesWait = false;
 /** Steps through the list that wait: from the selected frame, or from the end of the list that was jumped to. */
 let steps = 0;
 let jump: 'first' | 'last' | null = null;
@@ -222,6 +231,7 @@ function nextJob(): Job | null {
   if (!place) return (a) => locate(a, w, now.number);
   if (steps !== 0 || jump) return (a) => step(a, w, now.number);
   if (fieldsWait) return (a) => askFields(a, w, now.number);
+  if (addressesWait) return (a) => askAddresses(a, w, now.number);
   return null;
 }
 
@@ -463,6 +473,29 @@ async function askFields(a: Analyzer, w: FrameWindow, captureNumber: number): Pr
   }
 }
 
+/** Looks in the other frames for the addresses this one does not have. */
+async function askAddresses(a: Analyzer, w: FrameWindow, captureNumber: number): Promise<void> {
+  addressesWait = false;
+  const view = selected.peek()?.view;
+  if (!view) return;
+  const own = radioAddresses(view.fields);
+  const learn = async (known: Address): Promise<Address> => {
+    const filter = teachingFilter(known, own.pan);
+    if (filter === null) return known;
+    const { rows: found } = await ask(a, w, a.rows(filter, 'end', 1));
+    if (!found[0]) return known;
+    const { sender } = radioAddresses((await ask(a, w, a.frame(found[0].number))).fields);
+    return { short: known.short ?? sender.short, long: known.long ?? sender.long };
+  };
+  const addresses = {
+    ...own,
+    sender: await learn(own.sender),
+    receiver: await learn(own.receiver),
+  };
+  const now = selected.peek();
+  if (now?.number === captureNumber) selected.value = { ...now, addresses };
+}
+
 // --- what a person does ---
 
 /** Applies this display filter, when Wireshark accepts it. */
@@ -471,6 +504,11 @@ export function setFilter(text: string): void {
   refused = null;
   filterWaits = true;
   work();
+}
+
+/** The typed filter, or the last one that worked while that has a problem. */
+export function workingFilter(): string {
+  return filterProblem.peek() === null ? filterText.peek() : applied.typed;
 }
 
 function setQuick(next: ReadonlySet<QuickFilter>): void {
@@ -516,10 +554,12 @@ export function setFollowing(on: boolean): void {
 function select(number: number, at: typeof place, row: ListRow | null = null): void {
   place = at;
   fieldsWait = true;
+  addressesWait = false;
   selected.value = {
     number,
     row: row ?? rows.peek().items.find((item) => item.number === number) ?? null,
     view: null,
+    addresses: null,
     gone: false,
     failed: failed.has(number) || window?.isWithheld(number) === true,
     index: null,
@@ -537,6 +577,14 @@ export function selectFrame(number: number): void {
   steps = 0;
   jump = null;
   select(number, null);
+  work();
+}
+
+/** Finds out more about the devices of the selected frame, once its fields are there. */
+export function findAddresses(): void {
+  const now = selected.peek();
+  if (!now || now.addresses) return;
+  addressesWait = true;
   work();
 }
 
@@ -591,6 +639,7 @@ function captureChanged(): void {
   failed = new Set();
   rowsWait = false;
   fieldsWait = false;
+  addressesWait = false;
   steps = 0;
   jump = null;
   batch(() => {

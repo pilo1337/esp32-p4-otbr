@@ -4,6 +4,8 @@ import { Button } from '../../ui/button';
 import { captureDecode } from './capture_decode';
 import styles from './frame_fields.module.css';
 import type { FieldView, FrameView } from './frame_refs';
+import { ModeButtons } from './packet_filter_dialog';
+import { valueFilter } from './packet_filters';
 
 /** A field of the tree that can be seen. Its path has its place at each level, such as "5/1". */
 type Item = { field: FieldView; path: string; level: number; at: number; of: number };
@@ -25,10 +27,13 @@ type FrameFieldsProps = {
   onReference: (number: number) => void;
   /** Shows the selected field's bytes; left out where they are always in view. */
   onBytes?: () => void;
+  /** After the selected field's value went into the filter. */
+  onFiltered?: () => void;
 };
 
 /** The decoded fields of one frame, as a tree. */
-export function FrameFields({ view, selected, onSelect, onReference, onBytes }: FrameFieldsProps) {
+export function FrameFields(props: FrameFieldsProps) {
+  const { view, selected, onSelect, onReference, onBytes, onFiltered } = props;
   const id = useId();
   const tree = useRef<HTMLDivElement>(null);
   // The last protocol is the innermost one.
@@ -37,6 +42,7 @@ export function FrameFields({ view, selected, onSelect, onReference, onBytes }: 
   );
   const items = visible(view.fields, open);
   const now = items.findIndex((item) => item.field === selected);
+  const value = selected && valueFilter(selected);
   const { gone } = captureDecode.counts.value;
 
   /** The frame it refers to, while that is on the page. */
@@ -165,6 +171,9 @@ export function FrameFields({ view, selected, onSelect, onReference, onBytes }: 
               )}
               {after}
             </span>
+            {value && i === now && (
+              <ModeButtons line={value} about="this value" onApplied={onFiltered} inTree />
+            )}
             {onBytes && i === now && (
               <Button tabIndex={-1} onClick={() => onBytes()}>
                 Bytes

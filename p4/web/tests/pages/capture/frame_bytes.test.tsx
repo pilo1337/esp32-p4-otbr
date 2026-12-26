@@ -19,6 +19,7 @@ const field = (view: number, start: number, length: number): FieldView => ({
   length,
   view,
   reference: null,
+  filter: '',
   children: [],
 });
 const show = (selected: FieldView | null = null, perRow: 8 | 16 = 16) => (
