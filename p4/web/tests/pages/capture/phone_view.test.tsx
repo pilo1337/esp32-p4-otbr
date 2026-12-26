@@ -438,11 +438,12 @@ describe('phone_view', () => {
         expect(seen(/^10 older frames have left this page/)).toBeTruthy();
       });
 
-      it('shows the end with its buttons, and "Keys" in place of "More"', async () => {
+      it('shows the end with its buttons, and "Filter help" in place of "More"', async () => {
         await capture();
         await live.end();
         expect(seen(/^6 frames in/)).toBeTruthy();
-        for (const name of ['Save .pcap', 'New capture', 'Keys']) expect(button(name)).toBeTruthy();
+        for (const name of ['Save .pcap', 'New capture', 'Filter help'])
+          expect(button(name)).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
       });
 

@@ -26,7 +26,7 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 - The filter box takes Wireshark's
   [display filters](https://www.wireshark.org/docs/wsug_html_chunked/ChWorkBuildDisplayFilterSection.html), such as
   `ipv6.addr == fe80::1` or `coap`. The buttons below it hide or show common kinds of frames; acks and beacons are
-  hidden at first.
+  hidden at first. **Filter help** has examples you can use with one press.
 - **Save .pcap** saves the frames on the page for Wireshark, during the capture or after it.
 - **Dropped** counts frames lost because the computer read too slowly.
 
@@ -34,7 +34,7 @@ Keep the page open: closing or reloading it ends the capture and discards its fr
 If the computer or phone disappears from the network, the board ends the capture by itself. On a quiet channel that
 takes about 16 seconds, on a busy one somewhat longer.
 
-On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap and Keys. Scroll the list down
+On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap, Keys and Filter help. Scroll the list down
 to hide the filters and the top bar, and up to bring them back:
 
 <img src="images/capture-phone.png" width="300" alt="Packet capture on a phone: Stop, the filter box, the quick filters in one row and the list with two lines per frame">

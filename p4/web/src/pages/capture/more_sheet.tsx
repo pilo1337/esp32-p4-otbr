@@ -5,6 +5,7 @@ import { Modal } from '../../ui/modal';
 import { captureDecode, setFollowing } from './capture_decode';
 import { captureSession, savePcap } from './capture_session';
 import { Fact } from './capture_status';
+import { openFilterHelp } from './filter_help';
 import type { KeyKind } from './keys';
 import { openKeys } from './keys_dialog';
 import styles from './more_sheet.module.css';
@@ -81,6 +82,7 @@ export function MoreSheet() {
             `${keysText('thread', 'Thread', board)}, ${keysText('zigbee', 'Zigbee')}`,
             openKeys,
           )}
+          {choice('about', 'Filter help', 'What you can type, with examples.', openFilterHelp)}
         </ul>
       </Modal>
     </>

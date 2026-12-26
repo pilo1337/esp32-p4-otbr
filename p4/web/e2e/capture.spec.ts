@@ -147,6 +147,24 @@ test.describe('capture', () => {
     expect(server.started()).toBe(1);
   });
 
+  for (const [size, viewport] of [
+    ['wide', { width: 1280, height: 900 }],
+    ['phone', PHONE],
+  ] as const) {
+    test(`filter help, ${size}: an example filters the list`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await capture(page);
+      if (size === 'phone') await button(page, 'More').click();
+      await button(page, /^Filter help/).click();
+      const help = page.getByRole('dialog', { name: 'Filter help' });
+      await expect(help).toBeVisible();
+      await help.getByRole('button', { name: /^coap or dns/ }).click();
+      await expect(help).toHaveCount(0);
+      await expect(page.getByLabel('Filter', { exact: true })).toHaveValue('coap or dns');
+      await expect(page.getByText(/^[1-9]\d? of 48 frames$/)).not.toHaveText('36 of 48 frames');
+    });
+  }
+
   test.describe('sealed frame', () => {
     /** A server that only counts who reaches it. */
     async function probe() {

@@ -129,7 +129,8 @@ The error takes the place of the load button. The form, the keys and the rest of
   tab, in its order: Raw, then for example Decrypted, Decompressed and Reassembled. The sketch shows only the first
   two, but the IPv6, UDP and CoAP fields live in the later ones *(my call)*. Selecting a field opens its view and marks
   its bytes *(my call)*. The selected frame stays selected when new frames arrive.
-- **Not decrypted:** a line gives the count, with "Show them"; "Keys" is beside the filter. It names two causes, because some frames
+- **Not decrypted:** a line gives the count, with "Show them" and "Keys". Beside the filter
+  is **Filter help**: a dialog with examples, each of which can be used with one press. It names two causes, because some frames
   stay unread even with the right key, as long as their sender is not known yet (4 of 826 in the spike).
 - **Rolling window** (sketches 7 and 15; decided by the user): the page keeps the newest frames and lets the oldest go,
   so a capture runs for its whole length. It keeps at least the newest 20,000 *(my call, reasons in section 6.6)*.
@@ -150,8 +151,8 @@ The error takes the place of the load button. The form, the keys and the rest of
   and size never change: a first version gave the list their room, and its rows jumped under the finger. Only a person's
   scrolling counts, a list that fits hides nothing, and new frames do not move the list while a finger is on it. They also come back when the capture ends, the analyzer stops, or one
   of them gets the focus.
-- **More** opens a sheet from the bottom with the counts (frames, dropped, not decrypted), Pause list, Save .pcap and
-  Keys. Stop stays in view above the list.
+- **More** opens a sheet from the bottom with the counts (frames, dropped, not decrypted), Pause list, Save .pcap,
+  Keys and Filter help. Stop stays in view above the list.
 - A frame opens on a screen of its own with the tabs **Fields** and **Bytes**, and Previous and Next at the bottom,
   which follow the filtered list. A selected field has a **Bytes** button, which opens the Bytes tab in the right byte
   view with the field's bytes marked and its name above them. Bytes come 8 to a row, so nothing scrolls sideways.

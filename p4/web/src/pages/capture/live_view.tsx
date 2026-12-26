@@ -8,6 +8,7 @@ import { CaptureEnd } from './capture_end';
 import { captureSession, restartAnalyzer, savePcap } from './capture_session';
 import { CaptureStatus, channelText } from './capture_status';
 import { FilterBar } from './filter_bar';
+import { FilterHelp } from './filter_help';
 import { FrameDetails } from './frame_details';
 import { FrameList, IN_VIEW } from './frame_list';
 import { DEFAULT_LIMITS } from './frame_window';
@@ -115,6 +116,7 @@ function Notes({ again, compact }: { again: boolean; compact: boolean }) {
               : `${frames(notDecrypted)} could not be decrypted: their key is missing, or their sender is not known yet.`}
           </p>
           <Button onClick={showNotDecrypted}>Show them</Button>
+          <Button onClick={openKeys}>Keys</Button>
         </div>
       )}
     </>
@@ -259,6 +261,7 @@ export function LiveView({ compact, returning }: LiveViewProps) {
         )}
       </section>
       <KeysDialog />
+      <FilterHelp />
     </div>
   );
 }

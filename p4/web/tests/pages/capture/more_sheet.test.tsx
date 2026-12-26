@@ -80,7 +80,7 @@ describe('more_sheet', () => {
         expect(value('Not decrypted')).toBe('4');
       });
 
-      it('offers "Pause list", "Save .pcap" and "Keys", and says what each does', async () => {
+      it('offers "Pause list", "Save .pcap", "Keys" and "Filter help", and says what each does', async () => {
         addNetworkKey({ kind: 'zigbee', text: '1'.repeat(32), name: '', remember: false });
         await openSheet();
         expect(
@@ -92,6 +92,7 @@ describe('more_sheet', () => {
           'Pause listNew frames keep arriving. The list stops moving.',
           'Save .pcapThe 1,204 frames on this page, for Wireshark.',
           'Keys0 Thread keys, 1 Zigbee key',
+          'Filter helpWhat you can type, with examples.',
         ]);
       });
     });

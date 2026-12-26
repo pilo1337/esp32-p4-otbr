@@ -3,7 +3,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { networkOf } from '../../../src/lib/dataset';
 import type { FrameField, WorkerScope } from '../../../src/pages/capture/analyzer_types';
 import { analyzerWorker } from '../../../src/pages/capture/analyzer_worker';
-import { QUICK_FILTERS, type QuickFilter } from '../../../src/pages/capture/filters';
+import {
+  FILTER_EXAMPLES,
+  QUICK_FILTERS,
+  type QuickFilter,
+} from '../../../src/pages/capture/filters';
 import { keyFiles, type NetworkKey } from '../../../src/pages/capture/keys';
 import { CAPTURE_LIST, captureFile, join, type RealAnalyzer, startReal } from './real_analyzer';
 
@@ -387,6 +391,18 @@ describe('analyzer_worker', () => {
         expect(await withKeys.checkFilter('mle.cmd = = 4')).toBe(
           '"=" was unexpected in this context.',
         );
+      });
+    });
+
+    describe('On the examples of the filter help', () => {
+      it.each(FILTER_EXAMPLES)('takes "$expression", which finds a frame', async (example) => {
+        expect(await withKeys.checkFilter(example.expression)).toBeNull();
+        let found = 0;
+        for (const file of [threadFile, zigbeeFile]) {
+          await withKeys.replace(file.bytes);
+          found += (await numbers(withKeys, example.expression)).length;
+        }
+        expect(found).toBeGreaterThan(0);
       });
     });
 

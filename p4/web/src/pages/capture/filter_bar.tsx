@@ -9,8 +9,8 @@ import {
 } from './capture_decode';
 import { captureSession } from './capture_session';
 import styles from './filter_bar.module.css';
+import { openFilterHelp } from './filter_help';
 import { QUICK_FILTERS } from './filters';
-import { openKeys } from './keys_dialog';
 import { MoreSheet } from './more_sheet';
 import { frames, number } from './texts';
 
@@ -89,14 +89,19 @@ export function FilterBar({ compact }: { compact: boolean }) {
   const { matched, held } = counts.value;
   const follow = following.value;
   const capturing = captureSession.phase.value === 'capturing';
+  const help = (
+    <Button aria-haspopup="dialog" onClick={openFilterHelp}>
+      Filter help
+    </Button>
+  );
   return (
     <div class={`${styles.bar} ${compact ? styles.compact : ''}`}>
       <div class={styles.typed}>
         <FilterField hint={`Filter, for example ${compact ? 'mle' : 'mle or coap'}`} />
-        {compact && (capturing ? <MoreSheet /> : <Button onClick={openKeys}>Keys</Button>)}
+        {compact && (capturing ? <MoreSheet /> : help)}
         {!compact && (
           <>
-            <Button onClick={openKeys}>Keys</Button>
+            {help}
             {capturing && (
               <Button onClick={() => setFollowing(!follow)}>
                 {follow ? 'Pause list' : 'Follow new frames'}

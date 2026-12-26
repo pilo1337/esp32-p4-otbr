@@ -40,6 +40,19 @@ export const QUICK_FILTERS: readonly {
   },
 ];
 
+/** What the filter help offers: filters that all work as they are. */
+export const FILTER_EXAMPLES: readonly { expression: string; meaning: string }[] = [
+  { expression: 'mle', meaning: 'Thread link and routing messages' },
+  { expression: 'icmpv6', meaning: 'Pings and other IPv6 control messages' },
+  { expression: 'zbee_nwk', meaning: 'Zigbee network frames' },
+  { expression: 'zbee_zcl', meaning: 'Zigbee commands and reports, such as on and off' },
+  { expression: 'wpan.src16 == 0x0400', meaning: 'Sent by the device with this short address' },
+  { expression: 'wpan.dst16 == 0xffff', meaning: 'Sent to all devices' },
+  { expression: 'wpan-tap.rss < -70', meaning: 'Received weakly: below -70 dBm' },
+  { expression: 'coap or dns', meaning: 'Either of the two' },
+  { expression: 'udp and not coap', meaning: 'The first, but not the second' },
+];
+
 export const DEFAULT_QUICK: ReadonlySet<QuickFilter> = new Set(['hide_acks', 'hide_beacons']);
 
 /**

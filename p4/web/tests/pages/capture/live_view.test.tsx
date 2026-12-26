@@ -12,6 +12,7 @@ import {
   savePcap,
   captureSession as session,
 } from '../../../src/pages/capture/capture_session';
+import { FILTER_EXAMPLES } from '../../../src/pages/capture/filters';
 import { stubDialog, viewport } from '../../ui/dialog_stub';
 import { UNREADABLE } from './fake_analyzer';
 import { liveCapture } from './live_capture';
@@ -206,17 +207,44 @@ describe('live_view', () => {
       });
     });
 
+    describe('Filter help', () => {
+      it('explains filters, and an example fills the field in, applies and closes the help', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await click('Filter help');
+        const help = screen.getByRole('dialog', { name: 'Filter help' });
+        for (const { expression, meaning } of FILTER_EXAMPLES) {
+          expect(within(help).getByText(expression)).toBeTruthy();
+          expect(within(help).getByText(meaning)).toBeTruthy();
+        }
+        fireEvent.click(within(help).getByRole('button', { name: /^mle\b/ }));
+        await live.pass(1000);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect((screen.getByLabelText('Filter') as HTMLInputElement).value).toBe('mle');
+        expect(decode.filterText.value).toBe('mle');
+        expect(document.activeElement).toBe(button('Filter help'));
+      });
+
+      it('closes without a change', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await click('Filter help');
+        await click('Close');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(decode.filterText.value).toBe('');
+      });
+    });
+
     describe('Frames not decrypted', () => {
-      it('says how many and names both causes, with "Show them"; "Keys" is there once', async () => {
+      it('says how many and names both causes, with "Show them" and the only "Keys"', async () => {
         await live.begin();
         await live.arrive(3);
         await live.arrive(4, UNREADABLE);
         const line = seen(
           '4 frames could not be decrypted: their key is missing, or their sender is not known yet.',
         ).parentElement as HTMLElement;
-        expect(within(line).queryByRole('button', { name: 'Keys' })).toBeNull();
-        // Finds one button only: the one beside the filter.
-        await click('Keys');
+        expect(screen.getAllByRole('button', { name: 'Keys' })).toHaveLength(1);
+        fireEvent.click(within(line).getByRole('button', { name: 'Keys' }));
         expect(within(dialog()).getByRole('list', { name: 'Thread network keys' })).toBeTruthy();
         fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
         await click('Show them');
