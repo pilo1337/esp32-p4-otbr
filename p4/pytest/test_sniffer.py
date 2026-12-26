@@ -45,10 +45,17 @@ VANISHED_S = 20  # TCP keepalive: 10 s idle, then 3 probes 2 s apart
 CLIENT_START_S = 60
 CLIENT_NETWORK = "otbr-client-lan"
 CLIENT = "otbr-capture-client"
-# Asks for a capture at the board's link-local address, says when it runs, and keeps the connection.
+# Asks for a capture at the board's link-local address, says when it runs, and keeps the connection. A new container's own
+# link-local address takes a second or two to be usable (flag 40: tentative); until then the kernel would connect from the
+# other address, which the board cannot answer.
 CLIENT_CODE = """
 import socket, sys, time
 address, host, path = sys.argv[1:]
+def ready():
+    lines = [line.split() for line in open("/proc/net/if_inet6")]
+    return any(a.startswith("fe80") and not int(flags, 16) & 0x40 for a, _, _, _, flags, _ in lines)
+while not ready():
+    time.sleep(0.1)
 s = socket.create_connection((address + "%eth0", 80), timeout=30)
 s.sendall(f"GET {path} HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode())
 print(s.recv(4096).split(b"\\r\\n")[0].decode(), flush=True)
