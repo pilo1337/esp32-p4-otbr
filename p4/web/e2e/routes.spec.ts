@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { NAV } from '../src/shell/nav';
-import { consoleErrors, requests } from './board';
+import { consoleErrors, requests, smallFields } from './board';
 
 const ITEMS = NAV.flatMap((g) => g.items);
 const SIZES = [
@@ -32,6 +32,25 @@ test.describe('routes', () => {
       });
     }
   }
+
+  test.describe('On a touch screen', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('no field on any page has text so small that pressing it zooms the page', async ({
+      page,
+    }) => {
+      const small: string[] = [];
+      for (const item of ITEMS) {
+        await page.goto(item.route);
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+        ).toHaveCount(1);
+        await page.waitForLoadState('networkidle');
+        for (const field of await smallFields(page)) small.push(`${item.route} ${field}`);
+      }
+      expect(small).toEqual([]);
+    });
+  });
 
   test.describe('On first load of /ui/', () => {
     test.use({ viewport: WIDE });

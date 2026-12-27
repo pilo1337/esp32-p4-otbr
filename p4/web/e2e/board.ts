@@ -398,3 +398,13 @@ export async function stubBans(
     },
   );
 }
+
+/** Fields with text under 16 px: Safari on an iPhone zooms the page when one of them is pressed. */
+export const smallFields = (page: Page) =>
+  page
+    .locator('input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea')
+    .evaluateAll((fields) =>
+      fields
+        .filter((el) => Number.parseFloat(getComputedStyle(el).fontSize) < 16)
+        .map((el) => el.outerHTML.slice(0, 120)),
+    );

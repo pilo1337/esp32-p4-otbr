@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { consoleErrors } from './board';
+import { consoleErrors, smallFields } from './board';
 import {
   CAPTURE_INFO,
   type CaptureServer,
@@ -278,6 +278,14 @@ test.describe('capture', () => {
 
     test.describe('on a phone', () => {
       test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+      test('no field during a capture is so small that pressing it zooms the page', async ({
+        page,
+      }) => {
+        await capture(page);
+        await expect(filter(page)).toBeVisible();
+        expect(await smallFields(page)).toEqual([]);
+      });
 
       test('a choice goes back to the list, which shows it', async ({ page }) => {
         await capture(page);
