@@ -24,8 +24,7 @@ const REQUIRED: [number, string, number, number][] = [
 
 export type DatasetNetwork = { name: string; channel: number; panId: string; extPanId: string };
 export type ParsedDataset =
-  | { ok: true; hex: string; network: DatasetNetwork }
-  | { ok: false; problem: string };
+  { ok: true; hex: string; network: DatasetNetwork } | { ok: false; problem: string };
 
 /**
  * Reads pasted dataset TLVs. The set must be complete: the board merges what it gets into what it has stored, so a
