@@ -31,9 +31,15 @@
   color: var(--muted);
 }
 
+/* No box of its own: the banners in it would stay in view only as long as it does. */
+.top {
+  display: contents;
+}
+
 @media (max-width: 699.98px) {
-  /* Over a page that reaches under it. */
-  .top {
+  /* A running capture on a phone: the page reaches under the bars, which slide away as one. It does not scroll. */
+  .shell:has([data-over]) .top {
+    display: block;
     position: relative;
     z-index: 3;
     transition: transform 160ms ease-out;

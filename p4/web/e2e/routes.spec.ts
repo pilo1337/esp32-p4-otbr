@@ -52,6 +52,28 @@ test.describe('routes', () => {
     });
   });
 
+  for (const size of [
+    { name: 'phone', width: 390, height: 600 },
+    { name: 'wide', width: 1280, height: 400 },
+  ])
+    test.describe(`On a board that stops answering, ${size.name}`, () => {
+      test.use({ viewport: size });
+
+      test('the banner stays in view on a page that is scrolled', async ({ page }) => {
+        await page.goto('/ui/board');
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: 'Board', exact: true }),
+        ).toBeAttached();
+        await page.waitForLoadState('networkidle');
+        await page.route('**/*', (route) => route.abort());
+        const banner = page.locator('[data-offline]');
+        await expect(banner).toContainText('No answer from the board', { timeout: 30_000 });
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+        await expect(banner).toBeInViewport();
+      });
+    });
+
   test.describe('On first load of /ui/', () => {
     test.use({ viewport: WIDE });
 
