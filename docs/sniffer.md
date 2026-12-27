@@ -4,8 +4,9 @@ The board can listen to one Thread or Zigbee channel and show what devices actua
 browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 
 !!! warning "Thread stops while it captures"
-    The radio can only listen or take part, not both. During a capture this board leaves the Thread network; other
-    border routers keep it up, and the board rejoins by itself when the capture ends.
+    The radio can only listen or take part, not both. During a capture this board leaves the Thread network, and it
+    rejoins by itself when the capture ends. Other border routers keep Thread connected to your home network. If this
+    board is your only one, your Thread devices can't be reached until the capture ends.
 
 ## On the Packet capture page
 
@@ -13,7 +14,8 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 
 <img src="images/capture.png" width="640" alt="System › Packet capture page before a capture: On this page, In a file and In Wireshark; channel and length; Load packet analyzer; the lists of Thread and Zigbee network keys">
 
-1. **Channel:** 11 to 26. Leave it empty for the Thread network's channel. Pick the length: 30 s, 1 min, 10 min or 1 h.
+1. **Channel:** 11 to 26. Leave it empty for the Thread network's channel. Pick the length: 30 s, 1 min, 10 min (selected
+   at first) or 1 h.
 2. **Load packet analyzer.** Your browser downloads it from the internet, about 22 MB (see
    [below](#the-packet-analyzer)). Nothing is downloaded before you press the button, and Thread keeps running.
 3. Add the keys of other networks you want to read (see [Keys](#keys)). The board's own Thread key is always used.
@@ -33,6 +35,8 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
   frame in the list opens it too.
     - Sender and receiver are the devices on the radio link, matched by both RLOC and EUI64. The EUI64 is learned from
       other frames, so it can be missing at first. An RLOC counts only within its own network.
+    - A filter on a device's full IPv6 address can find nothing: the address is often shortened on the air. Filter by the
+      device's RLOC or EUI64 instead.
     - When a router passed the frame on, the **Original sender** and **Final receiver** have lines of their own.
 - **Save .pcap** saves the frames on the page for Wireshark, during the capture or after it.
 - **Dropped** counts frames lost because the computer read too slowly.
@@ -44,8 +48,8 @@ busy one somewhat longer.
 On a phone keep the screen on too. A locked phone stops reading, but can stay on the Wi-Fi. Then the board may not
 notice, and Thread stays off until the capture's time is up. Choose a short length if the phone may lock.
 
-On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap, Keys and Filter help. Scroll the list down
-to hide the filters and the top bar, and up to bring them back:
+On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap, Keys and Filter help. Scroll
+the list down to hide the filters and the top bar, and up to bring them back:
 
 <img src="images/capture-phone.png" width="300" alt="Packet capture on a phone: Stop, the filter box, the quick filters in one row and the list with two lines per frame">
 
@@ -69,12 +73,18 @@ Keys stay in your browser: they go neither to the board nor to the internet. A k
 unless you tick **Remember this key in this browser**. Then it is stored there unencrypted, until you remove it or
 [log out](security.md).
 
+!!! warning "Never share a key along with a capture"
+    Whoever has both can read everything in the capture, and with the key join your network. The same goes for a capture
+    in which a Zigbee device joins: the network's key can be read from it.
+
 A Zigbee network that a device joins during the capture needs no key: the network's key is sent to the new device, and
 the analyzer reads it there. Devices that join with an install code are an exception.
 
-**Not decrypted** counts the frames that stayed unreadable, and the list marks them as "Encrypted". Either the key is missing, or the analyzer does not know
-the sender yet: most Thread frames carry only a short address, and the long one, which decrypting needs, comes in some
-other frame. A few such frames are normal at the start of a capture.
+Decoding Zigbee was tested with generated frames only, not yet with the traffic of a real network.
+
+**Not decrypted** counts the frames that stayed unreadable, and the list marks them as "Encrypted". Either the key is
+missing, or the analyzer does not know the sender yet: most Thread frames carry only a short address, and the long one,
+which decrypting needs, comes in some other frame. A few such frames are normal at the start of a capture.
 
 ### The packet analyzer
 
