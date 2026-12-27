@@ -178,7 +178,7 @@ describe('capture_session', () => {
         expect(analyzers[0]?.setup).toEqual({
           keyFiles: {
             ieee802154_keys: expect.stringContaining('00:11:22:33'),
-            zigbee_pc_keys: '',
+            zigbee_pc_keys: expect.stringContaining('join key'),
           },
           meshLocalPrefix: 'fd11:2233:4455::/64',
         });
@@ -363,7 +363,7 @@ describe('capture_session', () => {
       const crash = () => {
         const analyzer = running()[0] as FakeAnalyzer;
         analyzer.stopped = true;
-        reportStopped(analyzer, new AnalyzerStopped('crash', 'boom'));
+        reportStopped(analyzer, new AnalyzerStopped('crash', 'boom'), true);
       };
 
       it('restarts it first', async () => {
@@ -817,7 +817,7 @@ describe('capture_session', () => {
     describe('On an analyzer that does not start', () => {
       it('stays "stopped" with the reason', async () => {
         await loadAnalyzer();
-        reportStopped(running()[0] as Analyzer, new AnalyzerStopped('silent', 'no answer'));
+        reportStopped(running()[0] as Analyzer, new AnalyzerStopped('silent', 'no answer'), true);
         expect(session.stopped.value).toEqual({ cause: 'silent', reason: 'no answer' });
         startResults = ['no memory'];
         await restartAnalyzer();
@@ -829,13 +829,64 @@ describe('capture_session', () => {
       });
     });
 
+    describe('On an analyzer that stops by itself', () => {
+      const stop = async () => {
+        const analyzer = running()[0] as FakeAnalyzer;
+        analyzer.stopped = true;
+        reportStopped(analyzer, new AnalyzerStopped('crash', 'boom'), false);
+        const { value } = session.analyzer;
+        await settle();
+        return value;
+      };
+
+      it('starts it again without being asked, and the capture goes on', async () => {
+        await capture(1);
+        expect(await stop()).toBe('restarting');
+        expect(session.analyzer.value).toBe('running');
+        expect(session.stopped.value).toBeNull();
+        expect(running()).toHaveLength(1);
+        expect(session.phase.value).toBe('capturing');
+        expect(opened).toHaveLength(1);
+      });
+
+      it('does so three times within a minute, and then leaves it stopped', async () => {
+        await loadAnalyzer();
+        for (let i = 0; i < 3; i++) expect(await stop()).toBe('restarting');
+        expect(await stop()).toBe('stopped');
+        expect(session.analyzer.value).toBe('stopped');
+        expect(session.stopped.value).toEqual({ cause: 'crash', reason: 'boom' });
+      });
+
+      it('does so again after a minute', async () => {
+        await loadAnalyzer();
+        for (let i = 0; i < 3; i++) await stop();
+        await vi.advanceTimersByTimeAsync(60_001);
+        expect(await stop()).toBe('restarting');
+      });
+
+      it('leaves it stopped when it does not start', async () => {
+        await loadAnalyzer();
+        startResults = ['no memory'];
+        await stop();
+        expect(session.analyzer.value).toBe('stopped');
+        expect(session.stopped.value).toEqual({ cause: 'crash', reason: 'no memory' });
+      });
+
+      it('leaves it stopped when the typed filter did it', async () => {
+        await loadAnalyzer();
+        reportStopped(running()[0] as Analyzer, new AnalyzerStopped('crash', 'boom'), true);
+        await settle();
+        expect(session.analyzer.value).toBe('stopped');
+      });
+    });
+
     describe('On an error of an analyzer that was replaced', () => {
       it('ignores it', async () => {
         await loadAnalyzer();
         const old = running()[0] as Analyzer;
         await restartAnalyzer();
-        reportStopped(old, new AnalyzerStopped('closed', 'closed'));
-        reportStopped(old, new AnalyzerStopped('crash', 'boom'));
+        reportStopped(old, new AnalyzerStopped('closed', 'closed'), false);
+        reportStopped(old, new AnalyzerStopped('crash', 'boom'), false);
         expect(session.analyzer.value).toBe('running');
       });
     });
@@ -852,7 +903,7 @@ describe('capture_session', () => {
       told.length = 0;
       add(OTHER);
       await settle();
-      reportStopped(running()[0] as Analyzer, new AnalyzerStopped('crash', 'x'));
+      reportStopped(running()[0] as Analyzer, new AnalyzerStopped('crash', 'x'), true);
       stream.on.end('ended');
       newCapture();
       expect(told).toEqual(['no analyzer', 'analyzer', 'no analyzer', 'no capture']);
@@ -866,7 +917,7 @@ describe('capture_session', () => {
       };
       const stream = await capture(3);
       expect(currentCapture()?.window.held).toBe(3);
-      reportStopped(running()[0] as Analyzer, new AnalyzerStopped('crash', 'x'));
+      reportStopped(running()[0] as Analyzer, new AnalyzerStopped('crash', 'x'), true);
       stream.on.frames([frame(4), frame(5)]);
       expect(currentCapture()?.window.held).toBe(5);
       stream.on.frames([frame(6)]);

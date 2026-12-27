@@ -8,6 +8,7 @@ import {
 } from '../../../src/pages/capture/capture_decode';
 import { restartAnalyzer } from '../../../src/pages/capture/capture_session';
 import { FrameList } from '../../../src/pages/capture/frame_list';
+import { UNREADABLE } from './fake_analyzer';
 import { liveCapture, stubScrolling } from './live_capture';
 
 const mocks = vi.hoisted(() => ({
@@ -274,6 +275,44 @@ describe('frame_list', () => {
       });
     });
 
+    describe('Frame that no key has opened', () => {
+      it('is marked before its info, and only that one', async () => {
+        await live.begin();
+        await live.arrive(2);
+        await live.arrive(1, UNREADABLE);
+        expect(drawn().map((r) => r.textContent?.includes('Encrypted'))).toEqual([
+          false,
+          false,
+          true,
+        ]);
+        expect(drawn()[2]?.textContent).toContain('Encrypted Reassembled in #3');
+      });
+    });
+
+    describe('Long address', () => {
+      it('gives way in its middle: its end, where devices differ, is a part that is never cut', async () => {
+        await live.begin();
+        const { rows } = live.analyzer;
+        const ADDRESS = 'fd11:2233:4455::ff:fe00:800';
+        live.analyzer.rows = async (...args) => {
+          const answer = await rows(...args);
+          return {
+            ...answer,
+            rows: answer.rows.map((r) => ({ ...r, source: ADDRESS, destination: 'Broadcast' })),
+          };
+        };
+        await live.arrive(1);
+        const [, , source, destination] = within(drawn()[0] as HTMLElement).getAllByRole(
+          'gridcell',
+        );
+        expect(source?.textContent).toBe(ADDRESS);
+        expect(source?.title).toBe(ADDRESS);
+        expect(source?.querySelector('[data-end]')?.textContent).toBe(':fe00:800');
+        expect(destination?.textContent).toBe('Broadcast');
+        expect(destination?.querySelector('[data-end]')).toBeNull();
+      });
+    });
+
     describe('Info with HTML in it', () => {
       it('shows it as text', async () => {
         await live.begin();
@@ -304,6 +343,34 @@ describe('frame_list', () => {
       await press('ArrowUp');
       expect(chosen()).toBe(90);
       expect(inView().first).toBe(90);
+    });
+
+    it('goes on from the selected frame while the list followed, and stays there', async () => {
+      act(() => selectFrame(95));
+      await live.pass();
+      act(() => setFollowing(true));
+      await live.pass();
+      await press('ArrowUp');
+      expect(chosen()).toBe(94);
+      expect(decode.following.value).toBe(false);
+      await live.arrive(20);
+      expect(inView().first).toBeLessThanOrEqual(94);
+      expect(inView().last).toBeGreaterThanOrEqual(94);
+    });
+
+    it('keeps the selected frame at its height when the filter is emptied', async () => {
+      setFilter('every 5');
+      await live.pass();
+      act(() => selectFrame(50));
+      await live.pass();
+      const heightOf = (number: number) => {
+        const at = drawn().find((r) => r.textContent?.includes(`in #${number}`))?.style.top;
+        return Number.parseFloat(at ?? 'NaN') - grid().scrollTop;
+      };
+      const before = heightOf(50);
+      setFilter('');
+      await live.pass();
+      expect(heightOf(50)).toBe(before);
     });
 
     it('goes a page, and to both ends', async () => {

@@ -39,34 +39,43 @@ const address = (fields: readonly Field[], short: string, long: string): Address
 /** 0xfff8 to 0xffff are groups of devices, and "no short address". */
 export const isBroadcast = ({ short }: Address) => short !== null && Number(short) >= 0xfff8;
 
+/** What a frame to every network has in place of one. */
+const ANY_PAN = '0xffff';
+
 export function radioAddresses(fields: readonly Field[]): RadioAddresses {
+  const pans = [valueIn(fields, 'wpan.dst_pan'), valueIn(fields, 'wpan.src_pan')];
   return {
-    pan: valueIn(fields, 'wpan.dst_pan') ?? valueIn(fields, 'wpan.src_pan'),
+    pan: pans.find((pan) => pan !== null && pan !== ANY_PAN) ?? null,
     sender: address(fields, 'wpan.src16', 'wpan.src64'),
     receiver: address(fields, 'wpan.dst16', 'wpan.dst64'),
   };
 }
+
+/** Limits a filter to a network: the same short address is another device in another one. */
+const inNetwork = (filter: string, pan: string | null) =>
+  pan === null ? filter : `${filter} and (wpan.dst_pan == ${pan} or wpan.src_pan == ${pan})`;
 
 /** Finds the frames that tell the address this device's other one belongs to; null when there is nothing to learn. */
 export function teachingFilter({ short, long }: Address, pan: string | null): string | null {
   if ((short === null) === (long === null) || isBroadcast({ short, long })) return null;
   const known = short === null ? `wpan.src64 == ${long}` : `wpan.src16 == ${short}`;
   const other = short === null ? 'wpan.src16' : 'wpan.src64';
-  // The same short address is another device in another network.
-  const here = pan === null ? '' : ` and (wpan.dst_pan == ${pan} or wpan.src_pan == ${pan})`;
-  return `${known} and ${other}${here}`;
+  return inNetwork(`${known} and ${other}`, pan);
 }
 
 const isKnown = ({ short, long }: Address) => short !== null || long !== null;
 const textOf = (a: Address) =>
   isBroadcast(a) ? `All devices (${a.short})` : [a.short, a.long].filter(Boolean).join(' · ');
 /** Matches either address, in the fields of these names. */
-const either = ({ short, long }: Address, shortName: string, longName: string) =>
-  [short !== null && `${shortName} == ${short}`, long !== null && `${longName} == ${long}`]
-    .filter(Boolean)
-    .join(' or ');
-const asSender = (a: Address) => either(a, 'wpan.src16', 'wpan.src64');
-const asReceiver = (a: Address) => either(a, 'wpan.dst16', 'wpan.dst64');
+function either({ short, long }: Address, pan: string | null, names: [string, string]): string {
+  const byLong = long === null ? null : `${names[1]} == ${long}`;
+  if (short === null) return byLong ?? '';
+  const byShort = inNetwork(`${names[0]} == ${short}`, pan);
+  if (byLong === null) return byShort;
+  return pan === null ? `${byShort} or ${byLong}` : `(${byShort}) or ${byLong}`;
+}
+const asSender = (a: Address, pan: string | null) => either(a, pan, ['wpan.src16', 'wpan.src64']);
+const asReceiver = (a: Address, pan: string | null) => either(a, pan, ['wpan.dst16', 'wpan.dst64']);
 
 /** The last 64 bits of an IPv6 address, as 16 hex digits. */
 function interfaceId(ip: string): string {
@@ -91,13 +100,20 @@ function isMadeFrom(ip: string, { short, long }: Address): boolean {
 }
 
 /** Who a frame that was passed on comes from and goes to, where that is not the device on the radio link. */
-function endpoints(fields: readonly Field[], { sender, receiver }: RadioAddresses): FilterLine[] {
+function endpoints(fields: readonly Field[], radio: RadioAddresses): FilterLine[] {
+  const { pan, sender, receiver } = radio;
   const lines: FilterLine[] = [];
+  /** A Zigbee router encrypts what it passes on anew, with its own EUI64. */
+  const router = valueIn(fields, 'zbee_sec.src64');
   const relayed = (slot: string, name: string, short: string, long: string, near: Address) => {
     const far = address(fields, short, long);
     const same = far.short !== null ? far.short === near.short : far.long === near.long;
-    if (isKnown(far) && !same)
-      lines.push({ slot, name, value: textOf(far), expression: either(far, short, long) });
+    if (!isKnown(far) || same) return;
+    // Wireshark gives the router's for an original sender whose EUI64 it does not know. For the same reason frames
+    // are matched by the EUI64 only when there is no short address.
+    if (far.long === near.long || far.long === router) far.long = null;
+    const only = far.short === null ? far : { ...far, long: null };
+    lines.push({ slot, name, value: textOf(far), expression: either(only, pan, [short, long]) });
   };
   for (const [from, to] of [
     ['zbee_nwk.src', 'zbee_nwk.dst'],
@@ -183,13 +199,15 @@ const PROTOCOLS: readonly [string, string][] = [
 
 /** What a frame can be filtered by. `radio` can know more addresses than the frame itself has. */
 export function packetFilters(fields: readonly Field[], radio: RadioAddresses): FilterLine[] {
-  const { sender, receiver } = radio;
+  const { pan, sender, receiver } = radio;
+  const from = (a: Address) => asSender(a, pan);
+  const to = (a: Address) => asReceiver(a, pan);
   const lines: FilterLine[] = [];
   const add = (slot: string, name: string, value: string, expression: string) =>
     lines.push({ slot, name, value, expression });
 
-  if (isKnown(sender)) add('sender', 'Sender', textOf(sender), asSender(sender));
-  if (isKnown(receiver)) add('receiver', 'Receiver', textOf(receiver), asReceiver(receiver));
+  if (isKnown(sender)) add('sender', 'Sender', textOf(sender), from(sender));
+  if (isKnown(receiver)) add('receiver', 'Receiver', textOf(receiver), to(receiver));
   lines.push(...endpoints(fields, radio));
   // One kind: no frame is of two protocols that a person would ask for one after the other.
   const type = typeOf(fields);
@@ -203,14 +221,13 @@ export function packetFilters(fields: readonly Field[], radio: RadioAddresses): 
       'devices',
       'Between these two devices',
       `${sender.short ?? sender.long} and ${receiver.short ?? receiver.long}`,
-      `((${asSender(sender)}) and (${asReceiver(receiver)})) or ((${asSender(receiver)}) and (${asReceiver(sender)}))`,
+      `((${from(sender)}) and (${to(receiver)})) or ((${from(receiver)}) and (${to(sender)}))`,
     );
   for (const [who, a] of [
     ['sender', sender],
     ['receiver', receiver],
   ] as const)
-    if (single(a))
-      add('devices', `To or from the ${who}`, textOf(a), `${asSender(a)} or ${asReceiver(a)}`);
+    if (single(a)) add('devices', `To or from the ${who}`, textOf(a), `(${from(a)}) or (${to(a)})`);
   return lines;
 }
 
@@ -252,7 +269,9 @@ export function combine(
   made: Map<string, string>,
 ): string {
   const { terms, hasOr } = split(text);
-  const include = split(expression).hasOr ? `(${expression})` : expression;
+  // In one piece, or the next "Include" could not find it to replace it.
+  const parts = split(expression);
+  const include = parts.hasOr || parts.terms.length > 1 ? `(${expression})` : expression;
   const exclude = `not (${expression})`;
   const [term, opposite] = mode === 'include' ? [include, exclude] : [exclude, include];
   const kept = (hasOr ? [`(${text.trim()})`] : terms).filter(

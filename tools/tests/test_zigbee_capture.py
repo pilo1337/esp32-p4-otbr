@@ -19,6 +19,7 @@ KINDS = {
     "beacon",
     "beacon-request",
     "on-off-other-key",
+    "relayed-report",
 }
 
 
@@ -56,12 +57,12 @@ class TestMainDefaultRun:
         zigbee = json.loads((tmp_path / "captures.json").read_text())["zigbee"]
         assert frame_count(tmp_path / "zigbee.pcap") == len(zigbee["frames"])
 
-    def test_the_keys_travel_only_in_the_first_half_and_only_the_link_key_is_given(
+    def test_the_keys_travel_only_in_the_first_half_and_only_the_network_key_is_given(
         self, tmp_path
     ):
         run(tmp_path)
         zigbee = json.loads((tmp_path / "captures.json").read_text())["zigbee"]
-        assert zigbee["keys"] == [b"ZigBeeAlliance09".hex()]
+        assert zigbee["keys"] == ["0f1e2d3c4b5a69788796a5b4c3d2e1f0"]
         handed_over = [
             i for i, f in enumerate(zigbee["frames"], 1) if f["kind"] == "transport-key"
         ]

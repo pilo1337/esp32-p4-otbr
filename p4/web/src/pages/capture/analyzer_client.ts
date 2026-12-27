@@ -86,6 +86,11 @@ function text(value: unknown, what: string): string {
   return value;
 }
 
+function flag(value: unknown, what: string): boolean {
+  if (typeof value !== 'boolean') throw wrong(what);
+  return value;
+}
+
 function whole(value: unknown, what: string, max = Number.MAX_SAFE_INTEGER): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max)
     throw wrong(what);
@@ -101,6 +106,7 @@ function toRow(value: unknown): FrameRow {
     protocol: text(row.protocol, 'protocol'),
     rssi: text(row.rssi, 'rssi'),
     info: text(row.info, 'info'),
+    encrypted: flag(row.encrypted, 'encrypted'),
   };
 }
 

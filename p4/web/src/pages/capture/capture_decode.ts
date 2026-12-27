@@ -65,6 +65,8 @@ export const captureDecode = {
   /** As typed; it applies when it is valid. */
   filterText: signal(''),
   filterProblem: signal<string | null>(null),
+  /** The typed filter the rows are made with: while another one has a problem, the last that worked. */
+  appliedText: signal(''),
   quick: signal<ReadonlySet<QuickFilter>>(DEFAULT_QUICK),
   following: signal(true),
   /** A restarted analyzer has not yet decoded the frames that were decoded before. */
@@ -115,6 +117,8 @@ let wanted = { from: 0, count: FIRST_ROWS, asked: 0 };
 let shift = 0;
 /** The frame that must stay in its place although other frames match now. */
 let anchor: number | null = null;
+/** The rows a person sees: from this place among the matching frames, up to the other. Null when nobody said so. */
+let inView: { from: number; to: number } | null = null;
 /** Where the selected frame is among the matching ones. */
 let place: { before: number; matches: boolean } | null = null;
 /** Frames the analyzer stopped on: only a person asks for them again. */
@@ -143,10 +147,15 @@ async function ask<T>(a: Analyzer, w: FrameWindow | null, answer: Promise<T>): P
 /** Whether the analyzer stopped by itself. */
 const isFailure = (e: unknown) => e instanceof AnalyzerStopped && e.cause !== 'closed';
 
+function apply(filters: typeof applied): void {
+  applied = filters;
+  captureDecode.appliedText.value = filters.typed;
+}
+
 /** Goes back to the last filter that worked. */
 function refuse(typed: string): void {
   refused = typed;
-  if (applied.typed === typed) applied = { ...applied, typed: worked === typed ? '' : worked };
+  if (applied.typed === typed) apply({ ...applied, typed: worked === typed ? '' : worked });
   if (filterText.peek().trim() === typed) filterProblem.value = FILTER_STOPPED;
   captureDecode.stoppedByFilter.value = true;
   rowsWait = true;
@@ -246,7 +255,7 @@ async function runJobs(a: Analyzer): Promise<void> {
         if (e instanceof Superseded) continue;
         if (!(e instanceof AnalyzerStopped)) throw e;
         if (analyzer !== a) return;
-        reportStopped(a, e);
+        reportStopped(a, e, captureDecode.stoppedByFilter.peek());
         updateCounts();
         return;
       }
@@ -281,15 +290,20 @@ const applyFilter: Job = async (a) => {
   // Typed on meanwhile: the next job is about that.
   if (filterText.peek().trim() !== typed) return;
   filterProblem.value = problem;
-  applied = { typed: problem === null ? typed : applied.typed, quick: quick.peek() };
+  apply({ typed: problem === null ? typed : applied.typed, quick: quick.peek() });
   holdRows();
   place = null;
   rowsWait = true;
 };
 
-/** Other frames may match from now on: the first row shown keeps its place. */
+/** Other frames may match from now on: the selected frame keeps its place, or the first row when it is not in view. */
 function holdRows(): void {
-  anchor ??= rows.peek().items[0]?.number ?? null;
+  if (anchor !== null) return;
+  const { from, items } = rows.peek();
+  const seen = inView ? items.slice(Math.max(0, inView.from - from), inView.to - from) : items;
+  const chosen = selected.peek()?.number;
+  const kept = seen.find((row) => row.number === chosen) ?? seen[0] ?? items[0];
+  anchor = kept?.number ?? null;
 }
 
 /** A new analyzer's first opening after one that failed at it: finds the frames that did it. */
@@ -376,7 +390,9 @@ async function askRows(
       number === null || follow
         ? 0
         : (await matching(a, w, 0, 0, `frame.number < ${number}`)).matched;
-    shift = before - rows.peek().from;
+    const { from, items } = rows.peek();
+    const row = items.findIndex((item) => item.number === anchor);
+    shift = before - (from + Math.max(0, row));
     anchor = null;
   }
   const from = follow ? 'end' : Math.max(0, wanted.from + shift);
@@ -545,6 +561,11 @@ export function showRows(from: number, count: number): void {
   want(from, count);
 }
 
+/** Says which rows a person sees, from this place among the matching frames up to the other. */
+export function setInView(from: number, to: number): void {
+  inView = { from, to };
+}
+
 export function setFollowing(on: boolean): void {
   if (on === following.peek()) return;
   following.value = on;
@@ -591,6 +612,7 @@ export function findAddresses(): void {
 /** Selects the matching frame this many places after the selected one, or before; at most the last or first. */
 export function selectNeighbour(by: number): void {
   if (!selected.peek()) return;
+  setFollowing(false);
   if (Number.isFinite(by)) {
     steps += by;
   } else {
@@ -635,6 +657,7 @@ function captureChanged(): void {
   wanted = { from: 0, count: wanted.count, asked: wanted.asked + 1 };
   shift = 0;
   anchor = null;
+  inView = null;
   place = null;
   failed = new Set();
   rowsWait = false;
@@ -666,7 +689,8 @@ export function resetDecode(): void {
   workedHere = null;
   refused = null;
   quick.value = DEFAULT_QUICK;
-  applied = { typed: '', quick: DEFAULT_QUICK };
+  apply({ typed: '', quick: DEFAULT_QUICK });
+  inView = null;
   onFrames(framesArrived);
   onAnalyzer(analyzerChanged);
   onCapture(captureChanged);

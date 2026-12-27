@@ -1,7 +1,7 @@
 import { Button } from '../../ui/button';
 import { Modal } from '../../ui/modal';
 import { captureDecode } from './capture_decode';
-import { captureSession } from './capture_session';
+import { captureSession, savePcap } from './capture_session';
 import { useLeaveGuard } from './leave_guard';
 import { frames } from './texts';
 
@@ -21,6 +21,16 @@ export function LeaveDialog() {
       footer={
         <>
           <Button onClick={guard.stay}>Stay</Button>
+          {held > 0 && (
+            <Button
+              onClick={() => {
+                savePcap();
+                guard.stay();
+              }}
+            >
+              Save .pcap
+            </Button>
+          )}
           <Button variant="primary" onClick={guard.leaveAndDiscard}>
             Leave and discard
           </Button>

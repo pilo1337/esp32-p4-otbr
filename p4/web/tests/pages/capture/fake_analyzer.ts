@@ -123,13 +123,14 @@ export function fakeAnalyzer(): FakeAnalyzer {
     for (const frame of framesIn(bytes)) file.push({ number: file.length + 1, ...frame });
     return file.length;
   };
-  const toRow = ({ number, id }: FakeFrame): FrameRow => ({
+  const toRow = ({ number, id, flags }: FakeFrame): FrameRow => ({
     number,
     source: String(id),
     destination: '',
     protocol: '',
     rssi: '',
     info: `Reassembled in #${number}`,
+    encrypted: (flags & UNREADABLE) !== 0,
   });
 
   const fake: FakeAnalyzer = {

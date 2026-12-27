@@ -353,6 +353,22 @@ describe('live_view', () => {
       });
     });
 
+    describe('Analyzer stops by itself', () => {
+      it('starts again without a press, leaves out what stopped it, and says so', async () => {
+        await live.begin();
+        await live.arrive(3);
+        await live.stumble();
+        await live.pass(1000);
+        expect(screen.queryByRole('heading', { name: 'The packet analyzer stopped' })).toBeNull();
+        expect(
+          seen('1 frame is not decoded, because it stopped the analyzer. "Save .pcap" has it.'),
+        ).toBeTruthy();
+        await live.arrive(2);
+        expect(decode.rows.value.items.map((row) => row.number)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(seen('Live')).toBeTruthy();
+      });
+    });
+
     describe('Analyzer stopped, capture running', () => {
       beforeEach(async () => {
         await live.begin();
@@ -364,7 +380,9 @@ describe('live_view', () => {
       it('says that the capture is still running', () => {
         expect(screen.getByRole('heading', { name: 'The packet analyzer stopped' })).toBeTruthy();
         expect(seen('Capturing, not decoding')).toBeTruthy();
-        expect(seen(/It could not handle one of the frames\./)).toBeTruthy();
+        expect(
+          seen(/It could not handle one of the frames, also after it was started again\./),
+        ).toBeTruthy();
         expect(
           seen('The capture is still running, and this page keeps the frames it receives.'),
         ).toBeTruthy();
@@ -455,7 +473,7 @@ describe('live_view', () => {
         await live.begin();
         await live.arrive(3);
         await live.crash('append', 'silent');
-        expect(seen(/It stopped answering\./)).toBeTruthy();
+        expect(seen(/It stopped answering, also after it was started again\./)).toBeTruthy();
       });
     });
 

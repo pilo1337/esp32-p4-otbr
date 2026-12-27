@@ -9,10 +9,11 @@ import { CopyField } from '../../ui/copy_field';
 import { Panel } from '../../ui/panel';
 import { Segmented } from '../../ui/segmented';
 import { AnalyzerBox } from './analyzer_box';
+import { CaptureMessage } from './capture_message';
 import { captureSession, startCapture } from './capture_session';
 import { fileCaptureStarted } from './file_capture';
 import { KeysPanel } from './keys_panel';
-import { captureUrl, LENGTHS, liveCommand, startBlock } from './logic';
+import { BAD_CHANNEL, captureUrl, LENGTHS, liveCommand, startBlock } from './logic';
 import styles from './setup_view.module.css';
 
 type Destination = 'page' | 'file' | 'wireshark';
@@ -24,7 +25,6 @@ const DESTINATIONS: { value: Destination; text: string }[] = [
 const LENGTH_TEXT: Record<number, string> = { 30: '30 s', 60: '1 min', 600: '10 min', 3600: '1 h' };
 const DEFAULT_LENGTH = 600;
 const LONGEST = 3600;
-const BAD_CHANNEL = 'The channel must be empty or 11 to 26.';
 
 /** What a person has chosen for the next capture. */
 export type Choice = { destination: Destination; channel: string; duration: number };
@@ -125,7 +125,7 @@ function PageStart({ choice, onSaveToFile }: { choice: Choice; onSaveToFile: () 
           <>
             <p class={styles.hint}>
               {phone
-                ? 'Keep this page open and the screen on. If the phone locks, the capture can end early.'
+                ? 'Keep this page open and the screen on. If the phone locks, frames get lost, and Thread can stay off until the time is up.'
                 : 'Keep this tab open. Closing it ends the capture.'}
             </p>
             <Button
@@ -153,6 +153,7 @@ export function SetupView({
   onChoice: (change: Partial<Choice>) => void;
 }) {
   const channelId = useId();
+  const badChannel = captureSession.line.value?.text === BAD_CHANNEL;
   /** Set by "Save to a file instead", whose button goes away. */
   const [focusFile, setFocusFile] = useState(false);
   const now = status.value;
@@ -194,7 +195,11 @@ export function SetupView({
                 placeholder={threadChannel ? `auto (${threadChannel})` : 'auto'}
                 value={channel}
                 disabled={starting}
-                onInput={(e) => onChoice({ channel: e.currentTarget.value })}
+                aria-invalid={badChannel ? 'true' : undefined}
+                onInput={(e) => {
+                  if (badChannel) captureSession.line.value = null;
+                  onChoice({ channel: e.currentTarget.value });
+                }}
               />
             </div>
             <Segmented
@@ -227,6 +232,7 @@ export function SetupView({
         )}
         {destination === 'file' && <FileStart choice={choice} focused={focusFile} />}
         {destination === 'wireshark' && <WiresharkCommand choice={choice} />}
+        <CaptureMessage />
         {now?.sniffer?.ended_by_fault && (
           <p class={styles.warn}>The last capture was ended by a radio fault.</p>
         )}

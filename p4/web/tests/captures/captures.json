@@ -500,10 +500,15 @@
         "kind": "aps-secured",
         "readable": true,
         "rssi": -67
+      },
+      {
+        "kind": "relayed-report",
+        "readable": true,
+        "rssi": -58
       }
     ],
     "keys": [
-      "5a6967426565416c6c69616e63653039"
+      "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
     ],
     "split": 18
   }

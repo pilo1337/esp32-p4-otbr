@@ -82,7 +82,15 @@ const outcome = (request: Promise<unknown>) =>
     (error: AnalyzerStopped) => ({ value: undefined, error }),
   );
 
-const ROW = { number: 1, source: 'a', destination: 'b', protocol: 'c', rssi: 'd', info: 'e' };
+const ROW = {
+  number: 1,
+  source: 'a',
+  destination: 'b',
+  protocol: 'c',
+  rssi: 'd',
+  info: 'e',
+  encrypted: true,
+};
 const FIELD = {
   label: 'x',
   start: 0,

@@ -46,10 +46,16 @@ function FilterField({ hint }: { hint: string }) {
     apply('');
     input.current?.focus();
   };
+  const before = captureDecode.appliedText.value;
+  const shown = before
+    ? `The list still shows the frames for "${before}".`
+    : 'The list is shown without it.';
   const message =
-    problem === null || problem === FILTER_STOPPED
-      ? (problem ?? '')
-      : `Not a valid filter: ${problem}`;
+    problem === null
+      ? ''
+      : problem === FILTER_STOPPED
+        ? [problem, before && shown].filter(Boolean).join(' ')
+        : `Not a valid filter: ${problem.replace(/\.?$/, '.')} ${shown} "Filter help" has examples.`;
 
   return (
     <form

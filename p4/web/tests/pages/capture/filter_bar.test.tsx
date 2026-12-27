@@ -68,14 +68,23 @@ describe('filter_bar', () => {
         await enter();
         type('nonsense');
         await live.pass(1000);
-        const problem = screen.getByText('Not a valid filter: "nonsense" is no filter');
+        const problem = screen.getByText(/^Not a valid filter: "nonsense" is no filter/);
         expect(box().getAttribute('aria-invalid')).toBe('true');
         expect(box().getAttribute('aria-describedby')).toBe(problem.id);
         expect(shown()).toEqual([2, 4, 6]);
+        expect(problem.textContent).toContain('The list still shows the frames for "every 2".');
         type('every 3');
         await live.pass(1000);
         expect(box().getAttribute('aria-invalid')).toBeNull();
         expect(screen.queryByText(/Not a valid filter/)).toBeNull();
+      });
+
+      it('says that the list has no typed filter when none was valid before', async () => {
+        type('nonsense');
+        await live.pass(1000);
+        expect(
+          screen.getByText(/The list is shown without it\. "Filter help" has examples\.$/),
+        ).toBeTruthy();
       });
 
       it('announces it on Enter or when the field is left, not after a pause', async () => {

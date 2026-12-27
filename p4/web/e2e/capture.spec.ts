@@ -178,9 +178,10 @@ test.describe('capture', () => {
   }) => {
     await openPage(page);
     await startCapture(page);
-    server.feed(records('zigbee'));
-    await expect(page.getByText(/ of 33 frames$/)).toBeVisible({ timeout: 10_000 });
-    await expect(row(page, 30)).not.toContainText('OnOff');
+    // Without the join at its start, which would hand over the key.
+    server.feed(records('zigbee', 0, 'second'));
+    await expect(page.getByText(/ of 17 frames$/)).toBeVisible({ timeout: 10_000 });
+    await expect(row(page, 13)).toContainText('Encrypted');
 
     await button(page, 'Keys').click();
     await button(page, 'Add Zigbee key').click();
@@ -189,10 +190,11 @@ test.describe('capture', () => {
       .fill(CAPTURE_INFO.zigbee.keys[0] ?? '');
     await button(page, 'Add key').click();
     await button(page, 'Close').click();
-    await expect(row(page, 30)).toContainText('OnOff', { timeout: 20_000 });
+    await expect(row(page, 13)).toContainText('OnOff', { timeout: 20_000 });
+    await expect(row(page, 13)).not.toContainText('Encrypted');
 
     server.feed(records('zigbee', 10));
-    await expect(page.getByText(/ of 66 frames$/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/ of 51 frames$/)).toBeVisible({ timeout: 10_000 });
     expect(server.started()).toBe(1);
   });
 
@@ -249,7 +251,8 @@ test.describe('capture', () => {
       await expect(dialog(page).getByText(/not known yet|Looking for/)).toBeHidden();
       await dialog(page).getByRole('button', { name: 'Include sender', exact: true }).click();
       await expect(dialog(page)).toBeHidden();
-      const sender = '(wpan.src16 == 0x0400 or wpan.src64 == 02:00:00:00:00:00:0a:01)';
+      const sender =
+        '((wpan.src16 == 0x0400 and (wpan.dst_pan == 0x1234 or wpan.src_pan == 0x1234)) or wpan.src64 == 02:00:00:00:00:00:0a:01)';
       await expect(filter(page)).toHaveValue(sender);
       await expect(row(page, 31)).toBeHidden();
       // It has only the EUI64 of its sender.
@@ -362,19 +365,16 @@ test.describe('capture', () => {
   });
 
   test.describe('crash', () => {
-    test('the crash capture stops the analyzer, and "Restart analyzer" shows the frames after it', async ({
+    test('the crash capture stops the analyzer, which starts again by itself and shows the frames after it', async ({
       page,
     }) => {
       await capture(page);
       server.feed(records('crash', 10));
-      await expect(title(page, 'The packet analyzer stopped')).toBeVisible({ timeout: 20_000 });
-      await expect(title(page, 'Capturing, not decoding')).toBeVisible();
-      server.feed(records('thread', 20));
-      await button(page, 'Restart analyzer').click();
-      await expect(title(page, 'Live')).toBeVisible({ timeout: 20_000 });
       await expect(
         page.getByText(/are not decoded, because one or more of them stopped the analyzer/),
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(title(page, 'The packet analyzer stopped')).toHaveCount(0);
+      server.feed(records('thread', 20));
       await expect(row(page, 48 + 15 + 47)).toContainText('CoAP', { timeout: 20_000 });
       expect(server.active()).toBe(true);
     });
@@ -382,7 +382,7 @@ test.describe('capture', () => {
     test('"Save .pcap" has all its bytes', async ({ page }) => {
       await capture(page);
       server.feed(records('crash', 10));
-      await expect(title(page, 'The packet analyzer stopped')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/^\d+ frames are not decoded/)).toBeVisible({ timeout: 30_000 });
       const download = page.waitForEvent('download');
       await button(page, 'Save .pcap').click();
       const file = await (await download).path();
@@ -483,6 +483,24 @@ test.describe('capture', () => {
           await expect(page).toHaveURL(address);
           await server.closed;
         });
+
+      test('after the end the frames can be saved from the question, and then nothing is asked', async ({
+        page,
+      }) => {
+        await captureFromAbout(page);
+        server.end();
+        await expect(button(page, 'New capture')).toBeVisible();
+        const link = page.locator('a[href="/ui/"]:visible').first();
+        await link.click();
+        const asks = page.getByRole('dialog', { name: 'Leave without saving?' });
+        const download = page.waitForEvent('download');
+        await asks.getByRole('button', { name: 'Save .pcap' }).click();
+        expect(readFileSync(await (await download).path()).equals(server.sent())).toBe(true);
+        await expect(asks).toBeHidden();
+        await expect(page).toHaveURL(/\/ui\/capture$/);
+        await link.click();
+        await expect(page).toHaveURL(/\/ui\/$/);
+      });
 
       test("closing the page closes the capture's connection", async ({ page }) => {
         await captureFromAbout(page);

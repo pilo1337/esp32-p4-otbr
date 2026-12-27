@@ -14,6 +14,9 @@ import {
 const HEX = '00112233445566778899aabbccddeeff';
 const COLONS = '00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff';
 const OTHER = 'ffeeddccbbaa99887766554433221100';
+/** Every Zigbee network uses it to hand its own key to a device that joins. */
+const JOIN_KEY = '5a6967426565416c6c69616e63653039';
+const JOIN_ROW = '"5a:69:67:42:65:65:41:6c:6c:69:61:6e:63:65:30:39","Normal","join key"\n';
 const NUMBERS = '0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255';
 
 function memoryStore(initial?: unknown) {
@@ -294,7 +297,8 @@ describe('keys', () => {
             '"ff:ee:dd:cc:bb:aa:99:88:77:66:55:44:33:22:11:00","0","Thread hash"\n',
           zigbee_pc_keys:
             `"${COLONS}","Normal","key 1"\n` +
-            '"ff:ee:dd:cc:bb:aa:99:88:77:66:55:44:33:22:11:00","Normal","key 2"\n',
+            '"ff:ee:dd:cc:bb:aa:99:88:77:66:55:44:33:22:11:00","Normal","key 2"\n' +
+            JOIN_ROW,
         });
       });
       it('does not contain the names', () => {
@@ -309,8 +313,14 @@ describe('keys', () => {
       });
     });
     describe('On no keys', () => {
-      it('writes empty files', () => {
-        expect(keyFiles(null, [])).toEqual({ ieee802154_keys: '', zigbee_pc_keys: '' });
+      it('writes only the key that Zigbee networks join with', () => {
+        expect(keyFiles(null, [])).toEqual({ ieee802154_keys: '', zigbee_pc_keys: JOIN_ROW });
+      });
+    });
+    describe('On the join key in the list', () => {
+      it('writes it once', () => {
+        const typed = added([], { kind: 'zigbee', text: JOIN_KEY });
+        expect(keyFiles(null, typed).zigbee_pc_keys.split('\n')).toHaveLength(2);
       });
     });
   });

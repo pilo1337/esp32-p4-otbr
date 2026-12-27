@@ -15,19 +15,23 @@ const PCAP_HEADER = 24;
 const RECORD_HEADER = 16;
 
 type CaptureName = 'thread' | 'zigbee' | 'crash';
-type CaptureInfo = { keys: string[]; dataset?: string };
+type CaptureInfo = { keys: string[]; split: number; dataset?: string };
 export const CAPTURE_INFO: Record<CaptureName, CaptureInfo> = JSON.parse(
   readFileSync(resolve(CAPTURES, 'captures.json'), 'utf8'),
 );
 
-/** The records of a test capture, `seconds` later than they were made. */
-export function records(name: CaptureName, seconds = 0): Buffer {
+/** The records of a test capture, `seconds` later than they were made; only its second half when asked. */
+export function records(name: CaptureName, seconds = 0, half: 'all' | 'second' = 'all'): Buffer {
   const bytes = Buffer.from(readFileSync(resolve(CAPTURES, `${name}.pcap`)).subarray(PCAP_HEADER));
+  let second = 0;
+  let number = 1;
   for (let at = 0; at < bytes.length; ) {
+    if (number === CAPTURE_INFO[name].split) second = at;
+    number++;
     bytes.writeUInt32LE(bytes.readUInt32LE(at) + seconds, at);
     at += RECORD_HEADER + bytes.readUInt32LE(at + 8);
   }
-  return bytes;
+  return half === 'all' ? bytes : bytes.subarray(second);
 }
 
 /** Answers the three files of the analyzer in place of the CDN, and gives the addresses that were asked for. */

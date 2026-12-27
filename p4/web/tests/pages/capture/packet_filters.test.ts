@@ -11,7 +11,7 @@ import {
   radioAddresses,
   valueFilter,
 } from '../../../src/pages/capture/packet_filters';
-import { CAPTURE_LIST, captureFile, type RealAnalyzer, startReal } from './real_analyzer';
+import { CAPTURE_LIST, captureFile, join, type RealAnalyzer, startReal } from './real_analyzer';
 
 const { thread, zigbee } = CAPTURE_LIST;
 const keysOf = (kind: 'thread' | 'zigbee', hexes: string[]): NetworkKey[] =>
@@ -110,6 +110,61 @@ describe('packet_filters', () => {
       // An advertisement, which has the EUI64 alone, and a frame that could not be decrypted.
       expect(found).toEqual(expect.arrayContaining([1, 26, 34]));
       expect(found).not.toContain(31);
+    });
+
+    it('leaves out a device of another network with the same RLOC, but not the same device', async () => {
+      const { header, records } = captureFile('thread');
+      const lines = await linesOf(onThread, 34);
+      const pan = radioAddresses((await onThread.frame(34)).fields).pan;
+      // The frame once more, as if sent in another network: its PAN ID follows the frame control and sequence number.
+      const other = (records[33] as Uint8Array).slice();
+      const id = [Number(pan) & 0xff, Number(pan) >> 8];
+      const at = other.findIndex((b, i) => i > 16 && b === id[0] && other[i + 1] === id[1]);
+      other[at] = (id[0] as number) ^ 0x55;
+      try {
+        await onThread.replace(join(header, ...records, other));
+        const copy = records.length + 1;
+        expect(await numbers(onThread, 'wpan.src16 == 0x0400')).toContain(copy);
+        for (const name of ['Sender', 'Receiver', 'To or from the receiver']) {
+          const found = await numbers(onThread, lines[name]?.expression ?? '');
+          expect(found, name).toContain(34);
+          if (name !== 'Sender') expect(found, name).not.toContain(copy);
+        }
+        // Without an EUI64, only the RLOC and the network tell who it is.
+        const { fields } = await onThread.frame(34);
+        const own = radioAddresses(fields);
+        const [sender] = packetFilters(fields, { ...own, sender: { ...own.sender, long: null } });
+        const found = await numbers(onThread, sender?.expression ?? '');
+        expect(found).toContain(34);
+        expect(found).not.toContain(copy);
+      } finally {
+        await onThread.replace(captureFile('thread').bytes);
+      }
+    });
+
+    it('On a frame that a Zigbee router passed on names the original sender, and finds its frames only', async () => {
+      const last = zigbee.frames.length;
+      const lines = await linesOf(onZigbee, last);
+      expect(lines.Sender?.value).toBe('0x5678 · 00:12:4b:00:00:00:56:78');
+      expect(lines['Original sender']?.value).toBe('0x1234 · 00:12:4b:00:00:00:12:34');
+      const found = await numbers(onZigbee, lines['Original sender']?.expression ?? '');
+      expect(found).toContain(last);
+      const { fields } = await onZigbee.frame(last - 1);
+      expect(packetFilters(fields, radioAddresses(fields))[0]?.value).toContain('0x1234');
+      expect(found).toContain(last - 1);
+    });
+
+    it("On such a frame alone does not take the router's EUI64 for that of the original sender", async () => {
+      const { header, records } = captureFile('zigbee');
+      try {
+        // Wireshark does not know the original sender yet, and gives the router's for it.
+        await onZigbee.replace(join(header, records.at(-1) as Uint8Array));
+        const lines = await linesOf(onZigbee, 1);
+        expect(lines['Original sender']?.value).toBe('0x1234');
+        expect(lines['Original sender']?.expression).not.toContain('56:78');
+      } finally {
+        await onZigbee.replace(captureFile('zigbee').bytes);
+      }
     });
 
     it('With a learned EUI64 the receiver is found by both', async () => {
@@ -252,6 +307,13 @@ describe('packet_filters', () => {
       text = add(text, type('mle'));
       text = add(text, sender('b'));
       expect(text).toBe('udp and mle and b');
+    });
+
+    it('replaces an "Include" of several conditions as a whole', () => {
+      start();
+      const text = add('udp', type('coap.code == 1 and coap.opt.uri_path_recon == "/a"'));
+      expect(text).toBe('udp and (coap.code == 1 and coap.opt.uri_path_recon == "/a")');
+      expect(add(text, type('mle'))).toBe('udp and mle');
     });
 
     it('keeps every "Exclude"', () => {

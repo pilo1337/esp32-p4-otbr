@@ -19,8 +19,11 @@ import type {
 export function analyzerWorker(scope: WorkerScope): void {
   const SETTINGS = '/home/web_user/.config/wireshark/';
   const CAPTURE = '/uploads/capture.pcap';
-  // The first six are the page's columns. The hidden ones name the frames that taught Wireshark this frame's sender
+  // The first six are the page's columns. "Encrypted" has a mark where the page's filter "Not decrypted" matches
+  // (filters.ts). The others name the frames that taught Wireshark this frame's sender
   // address and Zigbee keys, and the pieces of a split packet.
+  const NOT_DECRYPTED =
+    '(wpan.decrypt_error && wpan.frame_type != 2) || (mle && !mle.cmd) || zbee_sec.encrypted_payload';
   const COLUMNS = [
     ['No.', '%m'],
     ['Source', '%s'],
@@ -31,8 +34,9 @@ export function analyzerWorker(scope: WorkerScope): void {
     ['Address origin', '%Cus:wpan.src64.origin'],
     ['Key origin', '%Cus:zbee.sec.key.origin'],
     ['Pieces', '%Cus:6lowpan.fragment'],
+    ['Encrypted', `%Cus:${NOT_DECRYPTED}`],
   ];
-  const [ADDRESS_ORIGIN, KEY_ORIGIN, PIECES] = [6, 7, 8];
+  const [ADDRESS_ORIGIN, KEY_ORIGIN, PIECES, ENCRYPTED] = [6, 7, 8, 9];
   /** Wireshark's code for a file that ends within a frame. What came before is open. */
   const CUT_SHORT = -12;
 
@@ -127,6 +131,7 @@ export function analyzerWorker(scope: WorkerScope): void {
         protocol: columns[3] ?? '',
         rssi: columns[4] ?? '',
         info: columns[5] ?? '',
+        encrypted: Boolean(columns[ENCRYPTED]),
       })),
     };
   }

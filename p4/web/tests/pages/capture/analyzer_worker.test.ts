@@ -26,8 +26,8 @@ const key = (kind: 'thread' | 'zigbee', hex: string): NetworkKey => ({
 });
 const FILES = keyFiles(WRONG, [
   key('thread', thread.keys[0] as string),
+  // The capture has a join, which hands over the right one.
   key('zigbee', WRONG),
-  key('zigbee', zigbee.keys[0] as string),
 ]);
 const PREFIX = networkOf(thread.dataset)?.meshLocalPrefix ?? null;
 // The worker as the frame gets it: its source text, evaluated where nothing of this module exists.
@@ -56,7 +56,7 @@ beforeAll(async () => {
 
 describe('analyzer_worker', () => {
   describe('start', () => {
-    describe('On Thread and Zigbee keys, a wrong one of each first', () => {
+    describe('On a Thread key after a wrong one, and a wrong Zigbee key', () => {
       it('decodes the encrypted frames of both captures', async () => {
         await withKeys.replace(threadFile.bytes);
         expect(await numbers(withKeys, 'icmpv6')).toEqual(
@@ -68,6 +68,29 @@ describe('analyzer_worker', () => {
         await withKeys.replace(zigbeeFile.bytes);
         expect(await numbers(withKeys, 'zbee_zcl_general.onoff.cmd.srv_rx.id')).toEqual(
           listed(zigbee, (k) => k === 'on-off'),
+        );
+      });
+    });
+
+    describe('On the Zigbee network key alone', () => {
+      it('decodes a join too, which is encrypted with the key all networks join with', async () => {
+        const a = await startReal(
+          analyzerWorker,
+          keyFiles(null, [key('zigbee', zigbee.keys[0] ?? '')]),
+        );
+        await a.replace(zigbeeFile.bytes);
+        expect(await numbers(a, NOT_DECRYPTED)).toEqual(listed(zigbee, (_, ok) => !ok));
+      });
+
+      it('decodes a capture that began after the join, but for what has a key of its own', async () => {
+        const a = await startReal(
+          analyzerWorker,
+          keyFiles(null, [key('zigbee', zigbee.keys[0] ?? '')]),
+        );
+        const before = zigbee.split - 1;
+        await a.replace(join(zigbeeFile.header, ...zigbeeFile.records.slice(before)));
+        expect((await numbers(a, NOT_DECRYPTED)).map((n) => n + before)).toEqual(
+          listed(zigbee, (k) => k === 'aps-secured'),
         );
       });
     });
@@ -147,6 +170,19 @@ describe('analyzer_worker', () => {
       });
     });
 
+    describe('On frames of any kind', () => {
+      it('marks as encrypted exactly those that "Not decrypted" shows', async () => {
+        for (const a of [withKeys, withoutKeys])
+          for (const { bytes } of [threadFile, zigbeeFile]) {
+            await a.replace(bytes);
+            const { rows } = await a.rows('');
+            expect(rows.filter((r) => r.encrypted).map((r) => r.number)).toEqual(
+              await numbers(a, NOT_DECRYPTED),
+            );
+          }
+      });
+    });
+
     describe('On "Not decrypted" without the keys', () => {
       it('matches every encrypted frame', async () => {
         const plain = /^(ack|enhanced-ack.*|beacon.*)$/;
@@ -202,6 +238,7 @@ describe('analyzer_worker', () => {
             protocol: 'ICMPv6',
             rssi: '-48 dBm',
             info: expect.stringContaining('Echo (ping) request'),
+            encrypted: false,
           },
         ]);
       });

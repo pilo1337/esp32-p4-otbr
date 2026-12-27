@@ -24,8 +24,8 @@ function AnalyzerStopped({ compact }: { compact: boolean }) {
   const why = byFilter
     ? 'It stopped on the filter you typed.'
     : stopped.value?.cause === 'silent'
-      ? 'It stopped answering.'
-      : 'It could not handle one of the frames.';
+      ? 'It stopped answering, also after it was started again.'
+      : 'It could not handle one of the frames, also after it was started again.';
   return (
     <section class={styles.stopped} aria-label="Packet analyzer" data-analyzer>
       <div class={styles.stoppedHead}>

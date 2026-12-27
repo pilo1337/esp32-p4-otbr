@@ -18,6 +18,8 @@ type StoredKey = Pick<NetworkKey, 'kind' | 'name' | 'hex'>;
 
 const HEX_DIGITS = 32;
 const KEY_BYTES = 16;
+/** "ZigBeeAlliance09", which is public: with it a Zigbee network hands its own key to a device that joins. */
+const ZIGBEE_JOIN_KEY = '5a6967426565416c6c69616e63653039';
 const DEFAULT_NAMES: Record<KeyKind, string> = { thread: 'Thread key', zigbee: 'Zigbee key' };
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -131,17 +133,22 @@ export function readRemembered(store: Store): NetworkKey[] {
 
 const withColons = (hex: string) => (hex.match(/../g) ?? []).join(':');
 
-/** Wireshark's two key tables. They hold no name a person typed: only checked hex and our own words get in. */
+/**
+ * Wireshark's two key tables, with the key that Zigbee networks join with. They hold no name a person typed: only
+ * checked hex and our own words get in.
+ */
 export function keyFiles(
   boardKey: string | null,
   list: NetworkKey[],
 ): Record<'ieee802154_keys' | 'zigbee_pc_keys', string> {
   const of = (kind: KeyKind) => list.filter((key) => key.kind === kind).map((key) => key.hex);
   const thread = [...new Set([...(boardKey ? [boardKey] : []), ...of('thread')])];
+  const zigbee = of('zigbee').filter((hex) => hex !== ZIGBEE_JOIN_KEY);
   return {
     ieee802154_keys: thread.map((hex) => `"${withColons(hex)}","0","Thread hash"\n`).join(''),
-    zigbee_pc_keys: of('zigbee')
-      .map((hex, i) => `"${withColons(hex)}","Normal","key ${i + 1}"\n`)
-      .join(''),
+    zigbee_pc_keys: [
+      ...zigbee.map((hex, i) => `"${withColons(hex)}","Normal","key ${i + 1}"\n`),
+      `"${withColons(ZIGBEE_JOIN_KEY)}","Normal","join key"\n`,
+    ].join(''),
   };
 }

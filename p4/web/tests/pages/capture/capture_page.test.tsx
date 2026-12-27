@@ -256,6 +256,22 @@ describe('capture_page', () => {
       expect(startCapture).toHaveBeenLastCalledWith('20', 60);
     });
 
+    it('says right below "Start capture" what is wrong with the channel, and marks the field', async () => {
+      await open();
+      loaded();
+      const field = screen.getByLabelText('Channel');
+      fireEvent.input(field, { target: { value: '30' } });
+      expect(field.getAttribute('aria-invalid')).toBeNull();
+      fireEvent.click(startButton() as HTMLElement);
+      await settle();
+      expect(line().textContent).toBe('The channel must be empty or 11 to 26.');
+      expect(line().closest('section')).toBe(startButton()?.closest('section'));
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      fireEvent.input(field, { target: { value: '20' } });
+      expect(field.getAttribute('aria-invalid')).toBeNull();
+      expect(line().textContent).toBe('');
+    });
+
     it('has no "Start capture" while the analyzer is stopped', async () => {
       await open();
       loaded('stopped');
@@ -275,7 +291,7 @@ describe('capture_page', () => {
       loaded();
       expect(
         screen.getByText(
-          'Keep this page open and the screen on. If the phone locks, the capture can end early.',
+          'Keep this page open and the screen on. If the phone locks, frames get lost, and Thread can stay off until the time is up.',
         ),
       ).toBeTruthy();
     });
@@ -521,7 +537,7 @@ describe('capture_page', () => {
       const names = within(dialog)
         .getAllByRole('button')
         .map((b) => b.textContent);
-      expect(names).toEqual(['Stay', 'Leave and discard']);
+      expect(names).toEqual(['Stay', ...(held > 0 ? ['Save .pcap'] : []), 'Leave and discard']);
       expect(go).not.toHaveBeenCalled();
     });
 

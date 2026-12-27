@@ -10,6 +10,7 @@ import {
   selectNeighbour,
   setFilter,
   setFollowing,
+  setInView,
   showNotDecrypted,
   showRows,
   toggleQuick,
@@ -750,6 +751,51 @@ describe('capture_decode', () => {
       });
     });
 
+    describe('Emptied while a person reads the middle of the list', () => {
+      beforeEach(async () => {
+        begin({ keep: 100, trimAt: 150, stoppedMax: 300 });
+        arrive(60);
+        setFilter('every 3');
+        await opened();
+        setFollowing(false);
+        // 21 to 45 are there, 30 to 36 in view.
+        showRows(6, 9);
+        setInView(9, 12);
+        await pass(0);
+        expect(shown()).toEqual(range(7, 15).map((n) => 3 * n));
+      });
+      /** How far below the top of the view this frame is after the change; it was 3 places from the top row before. */
+      const placeInView = (number: number) => {
+        const { from, items, moved } = decode.rows.value;
+        return from + items.findIndex((row) => row.number === number) - (9 + moved);
+      };
+
+      it('keeps the first frame in view in its place', async () => {
+        const before = decode.rows.value.moved;
+        setFilter('');
+        await pass(0);
+        expect(placeInView(30) + before).toBe(0);
+      });
+
+      it('keeps the selected frame in its place when it is in view', async () => {
+        selectFrame(36);
+        await pass(0);
+        const before = decode.rows.value.moved;
+        setFilter('');
+        await pass(0);
+        expect(placeInView(36) + before).toBe(2);
+      });
+
+      it('keeps the first frame in view when the selected one is elsewhere', async () => {
+        selectFrame(45);
+        await pass(0);
+        const before = decode.rows.value.moved;
+        setFilter('');
+        await pass(0);
+        expect(placeInView(30) + before).toBe(0);
+      });
+    });
+
     describe('Invalid', () => {
       it("reports Wireshark's reason and keeps rows and count of the last valid filter", async () => {
         setFilter('every 3');
@@ -757,6 +803,7 @@ describe('capture_decode', () => {
         setFilter('odd one');
         await pass(0);
         expect(decode.filterProblem.value).toBe('"odd one" is no filter');
+        expect(decode.appliedText.value).toBe('every 3');
         expect(shown()).toEqual([3, 6, 9]);
         arrive(3);
         await opened();
@@ -941,6 +988,15 @@ describe('capture_decode', () => {
       await pass(0);
       selectFrame(6);
       await pass(0);
+    });
+
+    it('stops following', async () => {
+      setFollowing(true);
+      await pass(0);
+      selectNeighbour(-1);
+      await pass(0);
+      expect(decode.following.value).toBe(false);
+      expect(decode.selected.value?.number).toBe(4);
     });
 
     it('selects the next matching one, also outside the rows in view', async () => {

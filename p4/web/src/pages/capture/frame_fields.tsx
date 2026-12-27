@@ -19,6 +19,14 @@ function visible(fields: FieldView[], open: ReadonlySet<string>, parent = '', le
 }
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
+/** What a label has before and after this number. */
+function around(label: string, frame: number): [string, string] {
+  const digits = String(frame);
+  // Not a part of a longer number.
+  const at = label.search(new RegExp(`\\b${digits}\\b`));
+  return at < 0 ? [label, ''] : [label.slice(0, at), label.slice(at + digits.length)];
+}
+
 type FrameFieldsProps = {
   view: FrameView;
   selected: FieldView | null;
@@ -119,8 +127,7 @@ export function FrameFields(props: FrameFieldsProps) {
       {items.map((item, i) => {
         const { field, path, level, at, of } = item;
         const frame = target(field);
-        const [before = '', after = ''] =
-          frame === null ? [field.label] : field.label.split(String(frame), 2);
+        const [before, after] = frame === null ? [field.label, ''] : around(field.label, frame);
         return (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys
           <div

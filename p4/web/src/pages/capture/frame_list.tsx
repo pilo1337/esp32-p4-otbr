@@ -2,12 +2,14 @@
 // biome-ignore-all lint/a11y/useFocusableInteractive: the grid keeps the focus and names its active row
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { tucked } from '../../state/tucked';
+import { Address } from './address';
 import {
   captureDecode,
   type ListRow,
   selectFrame,
   selectNeighbour,
   setFollowing,
+  setInView,
   showRows,
 } from './capture_decode';
 import { captureSession } from './capture_session';
@@ -34,17 +36,35 @@ const LEFT_OUT = 'Left out of decoding';
  */
 let left: { capture: number | null; rows: number; moved: number; tucked: boolean } | null = null;
 
+/** What a frame says. One that no key has opened is marked: its text alone looks like any other. */
+function Info({ row: { withheld, encrypted, info } }: { row: ListRow }) {
+  if (withheld) return <span class={styles.leftOut}>{LEFT_OUT}</span>;
+  return (
+    <>
+      {encrypted && <span class={styles.encrypted}>Encrypted</span>}
+      {encrypted && ' '}
+      {info}
+    </>
+  );
+}
+
 function PhoneCells({ row }: { row: ListRow }) {
-  const { number, time, source, destination, protocol, rssi, info, withheld } = row;
+  const { number, time, source, destination, protocol, rssi } = row;
   return (
     <>
       <span class={styles.line} role="gridcell">
         <span class="visually-hidden">Frame {number} </span>
         <span class={styles.protocol}>{protocol}</span>{' '}
-        <span class={withheld ? styles.leftOut : styles.info}>{withheld ? LEFT_OUT : info}</span>
+        <span class={styles.info}>
+          <Info row={row} />
+        </span>
       </span>
       <span class={`${styles.line} ${styles.second}`} role="gridcell">
-        <span class={styles.info}>{[source, destination].filter(Boolean).join(' → ')}</span>
+        <span class={`${styles.info} ${styles.ends}`}>
+          {source && <Address text={source} />}
+          {source && destination && <span class={styles.arrow}> → </span>}
+          {destination && <Address text={destination} />}
+        </span>
         <span>{rssi}</span>
         <span>{time.toFixed(3)} s</span>
       </span>
@@ -53,8 +73,7 @@ function PhoneCells({ row }: { row: ListRow }) {
 }
 
 function FrameRow({ id, row, index, chosen, compact, onOpen }: FrameRowProps) {
-  const { number, time, source, destination, protocol, rssi, info, withheld } = row;
-  const cells = [number, time.toFixed(3), source, destination, protocol, rssi.replace(/ dBm$/, '')];
+  const { number, time, source, destination, protocol, rssi, info } = row;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the grid takes the keys
     <div
@@ -82,13 +101,18 @@ function FrameRow({ id, row, index, chosen, compact, onOpen }: FrameRowProps) {
         <PhoneCells row={row} />
       ) : (
         <>
-          {cells.map((text, i) => (
-            <span key={COLUMNS[i]} role="gridcell">
-              {text}
-            </span>
-          ))}
-          <span role="gridcell" class={withheld ? styles.leftOut : undefined}>
-            {withheld ? LEFT_OUT : info}
+          <span role="gridcell">{number}</span>
+          <span role="gridcell">{time.toFixed(3)}</span>
+          <span role="gridcell" title={source}>
+            <Address text={source} />
+          </span>
+          <span role="gridcell" title={destination}>
+            <Address text={destination} />
+          </span>
+          <span role="gridcell">{protocol}</span>
+          <span role="gridcell">{rssi.replace(/ dBm$/, '')}</span>
+          <span role="gridcell" title={info}>
+            <Info row={row} />
           </span>
         </>
       )}
@@ -145,6 +169,7 @@ export function FrameList({ compact, covered = 0 }: { compact: boolean; covered?
   const fill = (at: number) => {
     const first = Math.max(0, Math.floor((at - covered) / ROW));
     const last = Math.min(matched, Math.ceil((at - covered + inHeight) / ROW));
+    setInView(Math.max(0, Math.ceil((at - covered + hidden()) / ROW)), last);
     if (first < from || last > from + items.length) showRows(Math.max(0, first - AROUND), count);
   };
   /** Tucks away what is above the list on the way down, and brings it back on the way up. */

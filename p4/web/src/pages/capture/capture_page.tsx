@@ -4,11 +4,11 @@ import { PHONE_QUERY, useMedia } from '../../lib/media';
 import { lastAnswerAt, status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
-import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
 import { Announcer } from './announcer';
 import { captureDecode } from './capture_decode';
+import { CaptureMessage } from './capture_message';
 import styles from './capture_page.module.css';
 import { captureSession, stopCapture } from './capture_session';
 import { LeaveDialog } from './leave_dialog';
@@ -39,7 +39,6 @@ export function CapturePage() {
   const [choice, setChoice] = useState<Choice>(FIRST_CHOICE);
   const since = useSinceAnswer(running);
   const notice = threadNotice(s);
-  const line = captureSession.line.value;
   const active = running && sn ? activeView(sn, since) : null;
   const phase = captureSession.phase.value;
   const live = phase === 'capturing' || phase === 'ended';
@@ -102,6 +101,7 @@ export function CapturePage() {
           <Button disabled={operation.value !== null} onClick={() => void stopCapture()}>
             Stop capture
           </Button>
+          <CaptureMessage />
         </Panel>
       ) : (
         <SetupView
@@ -109,9 +109,6 @@ export function CapturePage() {
           onChoice={(change) => setChoice((before) => ({ ...before, ...change }))}
         />
       )}
-      <div data-testid="capture-message">
-        <MessageLine text={line?.text ?? ''} tone={line?.error ? 'error' : 'plain'} />
-      </div>
     </div>
   );
 }

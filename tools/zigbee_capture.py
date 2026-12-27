@@ -6,7 +6,8 @@ Writes zigbee.pcap and its entry in captures.json. Every key and address is made
 Zigbee networks join with; no frame comes from a radio. Needs the Python package `cryptography`.
 
 A device joins in the first half: two Transport Key frames hand it the network key and a link key, and everything after
-them is encrypted with these. Only the join key is listed, so a decoder has to learn the others from those two frames.
+them is encrypted with these. Only the network key is listed, as a person knows it: a decoder needs the join key as well,
+and has to learn the link key from those frames. The last frame was passed on by a router.
 """
 
 import struct
@@ -20,9 +21,13 @@ OTHER_KEY = b"\x44" * 16
 CHANNEL = 20
 PAN_ID = 0x1A62
 EXT_PAN_ID = 0xDDDDDDDDDDDDDDDD
-COORDINATOR, LAMP = 0x0000, 0x1234
-LONG_ADDRESS = {COORDINATOR: 0x00124B0000000001, LAMP: 0x00124B0000001234}
-RSSI = {COORDINATOR: -52, LAMP: -67}
+COORDINATOR, LAMP, ROUTER = 0x0000, 0x1234, 0x5678
+LONG_ADDRESS = {
+    COORDINATOR: 0x00124B0000000001,
+    LAMP: 0x00124B0000001234,
+    ROUTER: 0x00124B0000005678,
+}
+RSSI = {COORDINATOR: -52, LAMP: -67, ROUTER: -58}
 ON_OFF, HOME_AUTOMATION = 0x0006, 0x0104
 ENC_MIC_32 = 5
 NETWORK_KEY_TYPE, LINK_KEY_TYPE = 1, 4
@@ -75,12 +80,22 @@ class Network:
     def mac(self, sender, receiver):
         return struct.pack("<HBHHH", 0x8861, self.sequence, PAN_ID, receiver, sender)
 
-    def frame(self, sender, receiver, payload, *, key=NETWORK_KEY, command=False):
-        """A network layer frame, encrypted unless `key` is None."""
+    def frame(
+        self,
+        sender,
+        receiver,
+        payload,
+        *,
+        key=NETWORK_KEY,
+        command=False,
+        origin=None,
+    ):
+        """A network layer frame, encrypted unless `key` is None. A router passes on what `origin` sent."""
         self.frame_counter += 1
         self.sequence = (self.sequence + 1) & 0xFF
         control = 0x0008 | (1 if command else 0) | (0 if key is None else 0x0200)
-        header = struct.pack("<HHHBB", control, receiver, sender, 30, self.sequence)
+        source = sender if origin is None else origin
+        header = struct.pack("<HHHBB", control, receiver, source, 30, self.sequence)
         start = self.mac(sender, receiver) + header
         if key is None:
             return start + payload
@@ -114,7 +129,7 @@ class Network:
         )
         return self.frame(COORDINATOR, LAMP, body, key=network_key)
 
-    def on_off(self, sender, receiver, *, report=False, key=NETWORK_KEY):
+    def on_off(self, sender, receiver, *, report=False, key=NETWORK_KEY, origin=None):
         """An On/Off toggle, or the report of the new state."""
         number = self.sequence
         command = (
@@ -123,7 +138,7 @@ class Network:
             else bytes([0x01, number, 0x02])
         )
         header = struct.pack("<BBHHBB", 0, 1, ON_OFF, HOME_AUTOMATION, 1, number)
-        return self.frame(sender, receiver, header + command, key=key)
+        return self.frame(sender, receiver, header + command, key=key, origin=origin)
 
     def aps_secured(self, sender, receiver):
         """A report that is encrypted with the link key as well."""
@@ -193,6 +208,11 @@ def zigbee_capture():
         add("ack", LAMP, network.ack())
         add("report", LAMP, network.on_off(LAMP, COORDINATOR, report=True))
         add("aps-secured", LAMP, network.aps_secured(LAMP, COORDINATOR))
+    add(
+        "relayed-report",
+        ROUTER,
+        network.on_off(ROUTER, COORDINATOR, report=True, origin=LAMP),
+    )
     return capture
 
 
@@ -200,7 +220,7 @@ def main():
     out_dir = out_dir_argument(
         "Writes a generated Zigbee capture for the web UI's tests."
     )
-    zigbee_capture().write(out_dir, "zigbee", keys=[JOIN_KEY.hex()])
+    zigbee_capture().write(out_dir, "zigbee", keys=[NETWORK_KEY.hex()])
 
 
 if __name__ == "__main__":

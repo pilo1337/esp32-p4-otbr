@@ -14,7 +14,7 @@ import type { AnalyzerFiles, AnalyzerSetup, LoadFailure } from './analyzer_types
 import { openCapture } from './capture_stream';
 import { DEFAULT_LIMITS, FrameWindow, type WindowLimits } from './frame_window';
 import { addKey, type KeyKind, keyFiles, type NetworkKey, readRemembered, removeKey } from './keys';
-import { captureUrl, startBlock } from './logic';
+import { BAD_CHANNEL, captureUrl, startBlock } from './logic';
 
 declare global {
   interface Window {
@@ -57,7 +57,6 @@ export const captureSession = {
 };
 const session = captureSession;
 
-const BAD_CHANNEL = 'The channel must be empty or 11 to 26.';
 const STARTING = 'Starting the capture. Thread is stopping.';
 const STILL_STARTING =
   'Thread is still starting after the last capture. Try again in a few seconds.';
@@ -69,6 +68,9 @@ const STREAM_END_MS = 3000;
 const SILENT_MS = 10_000;
 const OVERTIME_MS = 15_000;
 const REVOKE_MS = 30_000;
+/** So often within this time an analyzer that stopped is started again without a person asking. */
+const AUTO_RESTARTS = 3;
+const AUTO_RESTARTS_MS = 60_000;
 
 let hooks = {
   frames: () => {},
@@ -98,6 +100,8 @@ let usedSetup = '';
 /** Goes up when starts that are under way no longer count. */
 let generation = 0;
 let restarting: Promise<LoadFailure | null> | null = null;
+/** When the last automatic restarts were. Monotonic ms. */
+let autoRestarts: number[] = [];
 
 function setupNow(): AnalyzerSetup {
   const network = session.boardNetwork.peek();
@@ -168,9 +172,19 @@ export async function restartAnalyzer(): Promise<void> {
   await restart();
 }
 
-/** The analyzer failed at a request. An error of one that was replaced since is nothing. */
-export function reportStopped(analyzer: Analyzer, error: AnalyzerStopped): void {
+/**
+ * The analyzer failed at a request. An error of one that was replaced since is nothing. It starts again by itself: what
+ * it failed at is left out then. Not when the typed filter did it, which a person must know, and not for ever.
+ */
+export function reportStopped(analyzer: Analyzer, error: AnalyzerStopped, byFilter: boolean): void {
   if (analyzer !== running || error.cause === 'closed') return;
+  const now = monotonicMs();
+  autoRestarts = autoRestarts.filter((at) => now - at < AUTO_RESTARTS_MS);
+  if (!byFilter && autoRestarts.length < AUTO_RESTARTS) {
+    autoRestarts.push(now);
+    void restart();
+    return;
+  }
   session.stopped.value = { cause: error.cause, reason: error.message };
   session.analyzer.value = 'stopped';
   setRunning(null);
@@ -523,6 +537,7 @@ export function resetSession(): void {
   loadAbort = null;
   generation += 1;
   restarting = null;
+  autoRestarts = [];
   running?.stop();
   running = null;
   usedSetup = '';

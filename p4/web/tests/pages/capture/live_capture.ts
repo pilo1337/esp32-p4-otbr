@@ -2,10 +2,12 @@
 import { act } from '@testing-library/preact';
 import { type Mock, vi } from 'vitest';
 import type { DeviceStatus } from '../../../src/api/types';
+import { AnalyzerStopped } from '../../../src/pages/capture/analyzer_client';
 import type { FrameField } from '../../../src/pages/capture/analyzer_types';
 import { resetDecode } from '../../../src/pages/capture/capture_decode';
 import {
   loadAnalyzer,
+  reportStopped,
   resetSession,
   startCapture,
 } from '../../../src/pages/capture/capture_session';
@@ -116,8 +118,17 @@ export function liveCapture(mocks: LiveMocks) {
         status.value = live.board;
       });
     },
-    /** The analyzer stops at the next request that starts so. */
+    /** The analyzer stops at the next request that starts so, for the first time: it is started again by itself. */
+    async stumble(at = 'append'): Promise<void> {
+      live.analyzer.stopsAt = (request) => (request.startsWith(at) ? 'crash' : undefined);
+      await live.arrive(1);
+    },
+    /** The same after it was started again by itself as often as it is within a minute: it stays stopped. */
     async crash(at = 'append', cause: 'crash' | 'silent' = 'crash'): Promise<void> {
+      for (let i = 0; i < 3; i++) {
+        act(() => reportStopped(live.analyzer, new AnalyzerStopped('crash', 'boom'), false));
+        await live.pass(1000);
+      }
       live.analyzer.stopsAt = (request) => (request.startsWith(at) ? cause : undefined);
       await live.arrive(1);
     },

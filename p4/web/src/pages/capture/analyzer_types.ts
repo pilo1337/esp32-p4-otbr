@@ -21,6 +21,8 @@ export type FrameRow = {
   protocol: string;
   rssi: string;
   info: string;
+  /** No key has opened it, or its sender is not known: what the filter "Not decrypted" shows. */
+  encrypted: boolean;
 };
 export type RowsAnswer = { matched: number; from: number; rows: FrameRow[] };
 

@@ -122,6 +122,28 @@ describe('frame_fields', () => {
       expect(screen.getByRole('button', { name: 'Go to frame 900' })).toBeTruthy();
     });
 
+    it('shows the whole text around the link, also where the number comes again', () => {
+      const view: FrameView = {
+        ...VIEW,
+        fields: [
+          field('Frame: 1, payload: 0-95 (96 bytes) of 1', {
+            reference: { number: 1, onPage: true },
+          }),
+          field('Piece 12 in frame 2, byte 2', { reference: { number: 2, onPage: true } }),
+        ],
+      };
+      captureDecode.counts.value = { ...captureDecode.counts.peek(), gone: 0 };
+      render(
+        <FrameFields view={view} selected={null} onSelect={vi.fn()} onReference={onReference} />,
+      );
+      expect(labels()).toEqual([
+        'Frame: 1, payload: 0-95 (96 bytes) of 1',
+        'Piece 12 in frame 2, byte 2',
+      ]);
+      const link = screen.getByRole('button', { name: 'Go to frame 2' });
+      expect(link.previousSibling?.textContent).toBe('Piece 12 in frame ');
+    });
+
     it('shows the number of a frame that has left, or left since, without a link', () => {
       render(<Fields />);
       expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
