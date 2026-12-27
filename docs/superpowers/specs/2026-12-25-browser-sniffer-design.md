@@ -121,7 +121,9 @@ The error takes the place of the load button. The form, the keys and the rest of
   selects a frame, or presses **Pause list**; the button then reads **Follow new frames**. The capture goes on. It draws
   only the rows in view, one line each with "…" at the end of a long text.
 - **Filter box:** Wireshark's display filter language. An invalid filter shows Wireshark's reason, and the list keeps
-  the last valid one.
+  the last valid one; the message says which one that is.
+- **Encrypted** marks each frame in the list that the filter "Not decrypted" finds.
+- An address that does not fit is cut in its middle: its end is what tells devices apart.
 - **Quick filters:** "Hide acks" and "Hide beacons" are on at first. "Thread control", "CoAP", "DNS" and "Not decrypted"
   are off. A frame is shown when it matches the typed filter, and at least one of the switched-on kinds (if any), and
   none of the hidden ones.
@@ -137,6 +139,7 @@ The error takes the place of the load button. The form, the keys and the rest of
   words).
     - Lines: sender, receiver, type, protocol, between these two devices, to or from each of them, and the selected
       field. Type is the most telling one known, such as "MLE Advertisement"; plain data has none.
+    - An RLOC counts only together with its PAN, since another network can use the same one. An EUI64 counts everywhere.
     - Sender and receiver are the devices on the radio link, by RLOC or EUI64. What the frame lacks is looked up in other
       frames of the same PAN when the dialog opens; until it is found, the known address is used alone and a note says so.
     - Original sender and final receiver (Zigbee network layer, 6LoWPAN mesh header) show only when they differ. IPv6
@@ -186,6 +189,10 @@ first when the frames were not saved. What is said about Thread follows the boar
 
 ### 5.6 The analyzer stops during a capture (sketches 6 and 17)
 
+**It starts again by itself** (approved by the user 2026-12-27), at most three times within 60 s, and leaves out what it
+stopped on as described below. Only when that did not help, or when the typed filter was the cause, the page shows the
+box with **Restart analyzer**. One crafted packet from nearby would otherwise stop the decoding until somebody looks.
+
 The capture goes on and the page keeps the frames. The list stays as it was, and says how many frames are not decoded
 yet. **Restart analyzer** decodes everything again; **Save .pcap** always works. An analyzer that has not answered for
 30 s counts as stopped *(my call)*; time in which the computer or phone slept does not count. While it is stopped the
@@ -211,6 +218,7 @@ out, and the text stays in the box with the reason. **Keys** can be opened while
 - During a capture, any way out asks first: "Stop the capture?", Stay or Leave and discard. This covers links in the UI,
   the Back button, and closing or reloading the tab (there the browser shows its own text).
 - After the capture has ended, it asks only when the frames were not saved *(my call)*.
+- When there are frames, the question also has **Save .pcap**. It saves them and stays on the page.
 - Closing the tab ends the capture on the board without a request: the board notices the closed connection.
 - **Log out** does not ask, in this tab and in every other one. It ends the capture, drops the frames like everything
   else on the page, and deletes the remembered keys from the browser *(my call)*. The same happens to the capture when
@@ -226,7 +234,8 @@ panel with **Stop capture**, and no frames.
 | Where | Text |
 | --- | --- |
 | Above Start capture | Keep this tab open. Closing it ends the capture. |
-| The same, on a phone | Keep this page open and the screen on. If the phone locks, the capture can end early. |
+| The same, on a phone | Keep this page open and the screen on. If the phone locks, frames get lost, and Thread can stay off until the time is up. |
+| Invalid filter | Not a valid filter: … The list still shows the frames for "mle". "Filter help" has examples. (without an earlier one: The list is shown without it.) |
 | Thread warning | The Thread network of this board stops while a capture runs, because the radio only listens. Thread devices may not respond in Home Assistant until it ends. Then they reconnect. |
 | Length "1 h", "On this page" | This page keeps at least the newest 20,000 frames, about half an hour on a busy network. To keep every frame, choose "In a file". |
 | Files downloaded, analyzer starting | Downloaded. Starting the analyzer… |
@@ -239,7 +248,7 @@ panel with **Stop capture**, and no frames.
 | Older frames have left | 10,000 older frames have left this page and cannot be brought back. It keeps at least the newest 20,000, and "Save .pcap" saves only those. To keep every frame next time, choose "In a file". |
 | Frames dropped | 12 frames were dropped, so the list has gaps. |
 | Analyzer stopped, after the end | It could not go on decoding. The capture has ended, and this page still has its frames. |
-| It gave no answer | It stopped answering. (in place of "It could not handle one of the frames") |
+| It gave no answer | It stopped answering, also after it was started again. (in place of "It could not handle one of the frames, also after it was started again.") |
 | Stopped, everywhere | If it stops again, restart it once more: it then looks for the frames it cannot handle and leaves them out. If that does not help, save the frames and open them in Wireshark. |
 | Stopped on the typed filter | It stopped on the filter you typed. … Restarting takes a few seconds, and leaves that filter out. |
 | That filter, after the restart | The packet analyzer stopped on this filter, so it is not applied. |
@@ -251,7 +260,7 @@ panel with **Stop capture**, and no frames.
 | Thread is back | Thread is running again. |
 | Start too early after an end | Thread is still starting after the last capture. Try again in a few seconds. |
 | New capture, not saved | Title: Discard these frames? The 4,310 frames on this page are not saved. A new capture replaces them. Buttons: Keep them, Save .pcap, Discard and continue |
-| Leaving, not saved | Title: Leave without saving? The 4,310 frames on this page are not saved. Buttons: Stay, Leave and discard |
+| Leaving, not saved | Title: Leave without saving? The 4,310 frames on this page are not saved. Buttons: Stay, Save .pcap, Leave and discard |
 | Leaving, no frame yet | Leaving this page stops the capture. |
 | Keys, intro, also on a phone | The packet analyzer needs a network's key to show what is inside its frames. Keys are never sent anywhere. They are forgotten when you reload this page, unless you choose to remember them. |
 | Under "Remember this key" | The key is stored unencrypted. Anyone who can use this browser can read it. Leave this off on a shared computer. |
@@ -352,7 +361,8 @@ they are read; hence the restart when keys change. Folder: `/home/web_user/.conf
 | What | Where | Content |
 | --- | --- | --- |
 | Thread keys | file `ieee802154_keys` | per key `"<hex with colons>","0","Thread hash"` |
-| Zigbee keys | file `zigbee_pc_keys` | per key `"<hex with colons>","Normal","<label>"` |
+| Zigbee keys | file `zigbee_pc_keys` | per key `"<hex with colons>","Normal","<label>"`, and always the public key that Zigbee networks join with |
+| "Encrypted" in the list | the same `gui.column.format` as RSSI | a column not shown, with the expression of the filter "Not decrypted" |
 | RSSI column | file `preferences` | `gui.column.format`, with the column `"RSSI","%Cus:wpan-tap.rss"` |
 | Teaching frames (section 6.6) | the same `gui.column.format` | columns not shown: `%Cus:wpan.src64.origin`, `%Cus:zbee.sec.key.origin`, `%Cus:6lowpan.fragment` |
 | Thread management | preference `coap` / `udp.port`, set after `init()` and applied | `5683,61631` |

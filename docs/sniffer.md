@@ -32,14 +32,17 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
   minus leaves them out (Exclude). Each choice is added to the filter box, where you can change it. A right-click on a
   frame in the list opens it too.
     - Sender and receiver are the devices on the radio link, matched by both RLOC and EUI64. The EUI64 is learned from
-      other frames, so it can be missing at first.
+      other frames, so it can be missing at first. An RLOC counts only within its own network.
     - When a router passed the frame on, the **Original sender** and **Final receiver** have lines of their own.
 - **Save .pcap** saves the frames on the page for Wireshark, during the capture or after it.
 - **Dropped** counts frames lost because the computer read too slowly.
 
-Keep the page open: closing or reloading it ends the capture and discards its frames. On a phone keep the screen on too.
-If the computer or phone disappears from the network, the board ends the capture by itself. On a quiet channel that
-takes about 16 seconds, on a busy one somewhat longer.
+Keep the page open: closing or reloading it ends the capture and discards its frames. If the computer or phone
+disappears from the network, the board ends the capture by itself. On a quiet channel that takes about 16 seconds, on a
+busy one somewhat longer.
+
+On a phone keep the screen on too. A locked phone stops reading, but can stay on the Wi-Fi. Then the board may not
+notice, and Thread stays off until the capture's time is up. Choose a short length if the phone may lock.
 
 On a phone a frame opens on a screen of its own, and **More** has Pause list, Save .pcap, Keys and Filter help. Scroll the list down
 to hide the filters and the top bar, and up to bring them back:
@@ -66,7 +69,10 @@ Keys stay in your browser: they go neither to the board nor to the internet. A k
 unless you tick **Remember this key in this browser**. Then it is stored there unencrypted, until you remove it or
 [log out](security.md).
 
-**Not decrypted** counts the frames that stayed unreadable. Either the key is missing, or the analyzer does not know
+A Zigbee network that a device joins during the capture needs no key: the network's key is sent to the new device, and
+the analyzer reads it there. Devices that join with an install code are an exception.
+
+**Not decrypted** counts the frames that stayed unreadable, and the list marks them as "Encrypted". Either the key is missing, or the analyzer does not know
 the sender yet: most Thread frames carry only a short address, and the long one, which decrypting needs, comes in some
 other frame. A few such frames are normal at the start of a capture.
 
@@ -82,10 +88,10 @@ is quick.
   board and from the internet.
 - **Without internet access** the page says that the analyzer could not be loaded. Everything else keeps working, and
   you can still capture into a file.
-- **If it stops** during a capture, the capture goes on. **Restart analyzer** decodes the frames again. If it stops
-  again, restart it once more: it then looks for the frames it cannot handle. The list shows those as "Left out of
-  decoding", together with a few next to them, and **Save .pcap** still has them all. A filter that made it stop is
-  switched off.
+- **If it stops** during a capture, the capture goes on, and the analyzer starts again by itself, at most three times
+  within a minute. It leaves out the frames it could not handle: the list shows those as "Left out of decoding",
+  together with others next to them, and **Save .pcap** still has them all. After that, or when a filter you typed made
+  it stop, press **Restart analyzer**. Such a filter is then switched off.
 
 ## Into a file
 
