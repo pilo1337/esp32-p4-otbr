@@ -1,12 +1,7 @@
 // The quick filters of the packet capture and the display filter they make together with the typed one.
 
 export type QuickFilter =
-  | 'hide_acks'
-  | 'hide_beacons'
-  | 'thread_control'
-  | 'coap'
-  | 'dns'
-  | 'not_decrypted';
+  'hide_acks' | 'hide_beacons' | 'thread_control' | 'coap' | 'dns' | 'not_decrypted';
 
 /** `hide` leaves the frames out; the `show` filters that are on together show the frames of any of them. */
 export const QUICK_FILTERS: readonly {
