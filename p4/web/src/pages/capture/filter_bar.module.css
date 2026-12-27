@@ -15,9 +15,36 @@
   min-width: 0;
 }
 
-.input {
+.field {
+  position: relative;
+}
+
+.field .input {
   width: 100%;
+  padding-right: 36px;
   font-family: var(--font-mono);
+}
+
+.clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .clear:hover {
+    color: var(--ink);
+  }
 }
 
 .problem {
@@ -87,6 +114,11 @@
 
 .compact .input {
   min-height: 44px;
+  padding-right: 44px;
+}
+
+.compact .clear {
+  width: 44px;
 }
 
 .compact .count {

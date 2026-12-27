@@ -212,6 +212,25 @@ test.describe('capture', () => {
       await expect(page.getByLabel('Filter', { exact: true })).toHaveValue('coap or dns');
       await expect(page.getByText(/^[1-9]\d? of 48 frames$/)).not.toHaveText('36 of 48 frames');
     });
+
+    test(`clear filter, ${size}: the button in the field empties it`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await capture(page);
+      const field = page.getByLabel('Filter', { exact: true });
+      await field.fill('coap or dns');
+      await expect(page.getByText(/^[1-9]\d? of 48 frames$/)).not.toHaveText('36 of 48 frames');
+      const clear = button(page, 'Clear filter');
+      const [inner, outer] = [await clear.boundingBox(), await field.boundingBox()];
+      if (!inner || !outer) throw new Error('not drawn');
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+      await clear.click();
+      await expect(field).toHaveValue('');
+      await expect(field).toBeFocused();
+      await expect(clear).toHaveCount(0);
+      await expect(page.getByText('36 of 48 frames')).toBeVisible();
+    });
   }
 
   test.describe('filter by this frame', () => {

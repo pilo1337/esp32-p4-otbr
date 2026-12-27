@@ -26,7 +26,7 @@ browser, as a file, or live in [Wireshark](https://www.wireshark.org/).
 - The filter box takes Wireshark's
   [display filters](https://www.wireshark.org/docs/wsug_html_chunked/ChWorkBuildDisplayFilterSection.html), such as
   `ipv6.addr == fe80::1` or `coap`. The buttons below it hide or show common kinds of frames; acks and beacons are
-  hidden at first. **Filter help** has examples you can use with one press.
+  hidden at first. The cross in the box empties it. **Filter help** has examples you can use with one press.
 - **Filter by this frame**, above the fields, makes the filter for you. It lists what the frame has: its sender, receiver,
   type and protocol, the two devices together, and the selected field. The plus shows only such frames (Include), the
   minus leaves them out (Exclude). Each choice is added to the filter box, where you can change it. A right-click on a

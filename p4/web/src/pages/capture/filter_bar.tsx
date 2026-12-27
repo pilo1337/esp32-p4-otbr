@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Button } from '../../ui/button';
+import { Icon } from '../../ui/icons';
 import {
   captureDecode,
   FILTER_STOPPED,
@@ -24,6 +25,7 @@ function FilterField({ hint }: { hint: string }) {
   const [text, setText] = useState(applied);
   /** Whether a problem is read out: not while a person is still typing. */
   const [announced, setAnnounced] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Changed elsewhere, as by "Clear filters".
@@ -38,6 +40,12 @@ function FilterField({ hint }: { hint: string }) {
     apply(text);
     setAnnounced(true);
   };
+  const clear = () => {
+    setText('');
+    setAnnounced(false);
+    apply('');
+    input.current?.focus();
+  };
   const message =
     problem === null || problem === FILTER_STOPPED
       ? (problem ?? '')
@@ -51,26 +59,42 @@ function FilterField({ hint }: { hint: string }) {
         done();
       }}
     >
-      <input
-        class={styles.input}
-        type="text"
-        aria-label="Filter"
-        placeholder={hint}
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck={false}
-        value={text}
-        aria-invalid={problem === null ? undefined : 'true'}
-        aria-describedby={problem === null ? undefined : id}
-        onInput={(e) => {
-          const { value } = e.currentTarget;
-          setText(value);
-          setAnnounced(false);
-          clearTimeout(timer.current);
-          timer.current = setTimeout(() => apply(value), TYPING_PAUSE_MS);
-        }}
-        onBlur={done}
-      />
+      <div class={styles.field}>
+        <input
+          ref={input}
+          class={styles.input}
+          type="text"
+          aria-label="Filter"
+          placeholder={hint}
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck={false}
+          value={text}
+          aria-invalid={problem === null ? undefined : 'true'}
+          aria-describedby={problem === null ? undefined : id}
+          onInput={(e) => {
+            const { value } = e.currentTarget;
+            setText(value);
+            setAnnounced(false);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => apply(value), TYPING_PAUSE_MS);
+          }}
+          onBlur={done}
+        />
+        {text !== '' && (
+          <button
+            type="button"
+            class={styles.clear}
+            aria-label="Clear filter"
+            title="Clear filter"
+            // The field keeps the focus: leaving it would apply the text first.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={clear}
+          >
+            <Icon name="close" size={16} />
+          </button>
+        )}
+      </div>
       {message && (
         <p id={id} class={styles.problem}>
           {message}

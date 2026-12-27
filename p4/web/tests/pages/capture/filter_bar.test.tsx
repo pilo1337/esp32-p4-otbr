@@ -101,6 +101,58 @@ describe('filter_bar', () => {
     });
   });
 
+  describe('Clear filter', () => {
+    const clear = () => screen.queryByRole('button', { name: 'Clear filter' });
+
+    it('is there only when the field has text', () => {
+      expect(clear()).toBeNull();
+      type('e');
+      expect(clear()).toBeTruthy();
+      type('');
+      expect(clear()).toBeNull();
+    });
+
+    it('empties the field, shows all frames at once and puts the cursor in the field', async () => {
+      type('every 2');
+      await enter();
+      fireEvent.click(clear() as HTMLElement);
+      await live.pass();
+      expect(box().value).toBe('');
+      expect(shown()).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(document.activeElement).toBe(box());
+    });
+
+    it('leaves the quick filters as they are', async () => {
+      type('every 2');
+      await enter();
+      fireEvent.click(clear() as HTMLElement);
+      await live.pass();
+      expect(quick('Hide acks').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('drops a text that has not been applied yet', async () => {
+      type('every 2');
+      fireEvent.click(clear() as HTMLElement);
+      await live.pass(1000);
+      expect(box().value).toBe('');
+      expect(live.analyzer.log.filter((r) => r.startsWith('check'))).toEqual([]);
+    });
+
+    it('does not take the focus from the field when pressed, which would apply the text', () => {
+      type('every 2');
+      expect(fireEvent.mouseDown(clear() as HTMLElement)).toBe(false);
+    });
+
+    it('takes the message about an invalid filter away', async () => {
+      type('nonsense');
+      await enter();
+      fireEvent.click(clear() as HTMLElement);
+      await live.pass();
+      expect(screen.queryByText(/Not a valid filter/)).toBeNull();
+      expect(said()).toBe('');
+    });
+  });
+
   describe('quick filters', () => {
     it('switches the filter and says so to assistive technology', async () => {
       expect(quick('Hide acks').getAttribute('aria-pressed')).toBe('true');
