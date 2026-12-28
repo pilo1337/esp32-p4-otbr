@@ -32,12 +32,12 @@ static const char *TAG = "rcp_proxy";
 #define TASK_STACK 6144
 #define RESOLVER_PRIORITY 5 // below the proxy task: frames first
 #define RESOLVER_STACK 4096
-// One session per transport: the C6, the one open USB device and each wired radio's UART. The mux detaches before it
+// One session per transport: the C6, each USB open slot and each wired radio's UART. The mux detaches before it
 // attaches again on the same transport, so a slot never has two channels.
-#define SLOTS (2 + RADIO_MUX_UART_MAX)
+#define SLOTS (1 + RADIO_MUX_USB_OPEN_MAX + RADIO_MUX_UART_MAX)
 #define SLOT_C6 0
-#define SLOT_USB 1
-#define SLOT_UART_FIRST 2 // uart-1's; uart-2's next
+#define SLOT_USB_FIRST 1 // the mux's USB open slot 0; the others next
+#define SLOT_UART_FIRST (SLOT_USB_FIRST + RADIO_MUX_USB_OPEN_MAX) // uart-1's; uart-2's next
 // The wait is set by the back-off, lock and connect timers and a new TCP client's first-bytes hold (50 ms); without one
 // it is a long safety wake. Never shorter than 10 ms, so a timer already due does not spin the task.
 #define WAIT_MIN_MS 10
@@ -105,7 +105,7 @@ static bool s_task_up; // false: no task acts on the inputs (it could not be cre
 static proxy_t s_px[SLOTS];
 static uint32_t s_seen[SLOTS];                 // the seq of the last input handled
 static uint32_t s_bind_seen[SLOTS];            // the seq of the last BIND or BACK acted on (proxy task)
-static char s_seen_id[SLOTS][RADIO_MUX_ID_MAX]; // and its channel (the USB slot serves one channel after another)
+static char s_seen_id[SLOTS][RADIO_MUX_ID_MAX]; // and its channel (a USB slot serves one channel after another)
 static size_t s_seen_chan_slot[SLOTS];         // and that channel's registry slot (a wired radio created again moves)
 static proxy_state_t s_rep_state[SLOTS];       // what was last reported (radio_mux_report)
 static char s_rep_err[SLOTS][RADIO_MUX_PROXY_ERROR_MAX];
@@ -948,7 +948,9 @@ static int slot_of(const radio_mux_chan_t *ch)
     if (uart >= 0) {
         return SLOT_UART_FIRST + uart; // a wired radio has its own transport
     }
-    return strcmp(id, RADIO_MUX_BUILTIN_ID) == 0 ? SLOT_C6 : SLOT_USB;
+    const int usb = radio_mux_chan_usb_slot(ch);
+
+    return usb >= 0 ? SLOT_USB_FIRST + usb : SLOT_C6;
 }
 
 // Owner task: the orchestrator's input is noted as the slot's latest and the proxy task woken; nothing waits. A bind

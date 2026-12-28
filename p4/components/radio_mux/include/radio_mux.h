@@ -27,17 +27,18 @@ extern "C" {
 #endif
 
 // Channels the mux knows at once: c6, the wired radios (at most RADIO_MUX_UART_MAX) and the USB channels (attached or
-// remembered in NVS) share these slots: 7 USB channels without wired radios, 5 with two. Only one USB device is open at
-// a time. When a new USB channel or wired radio finds no free slot, the unplugged USB channel in mode off seen longest
+// remembered in NVS) share these slots: 7 USB channels without wired radios, 5 with two. At most
+// RADIO_MUX_USB_OPEN_MAX USB devices are open at a time. When a new USB channel or wired radio finds no free slot, the unplugged USB channel in mode off seen longest
 // ago is forgotten (one stored in another mode never is, a wired radio never is, and a device with no driver never
 // makes room); with none, the new one is not listed (a wired radio is not added: RADIO_MUX_REFUSE_NO_FREE_CHANNEL).
 #define RADIO_MUX_CHANNELS_MAX 8
 // USB devices the mux keeps open at once (its open slots, spec 3.11): every supported dongle that is plugged in is
-// listed, the others in standby. Raising it needs more eventfds (RADIO_MUX_EVENTFD_COUNT) and a frame pool per slot.
-#define RADIO_MUX_USB_OPEN_MAX 1
-// Eventfds the mux creates: one per transport, i.e. per channel it can have open at once (c6, one USB, each wired
+// listed, the others in standby. Each slot takes an eventfd (RADIO_MUX_EVENTFD_COUNT), an RCP proxy session
+// (RCP_PROXY_SOCKETS) and, from its first open on, about 39 KB of buffers.
+#define RADIO_MUX_USB_OPEN_MAX 2
+// Eventfds the mux creates: one per transport, i.e. per channel it can have open at once (c6, each USB open slot, each wired
 // radio's UART). app_main adds them to the eventfd VFS registration.
-#define RADIO_MUX_EVENTFD_COUNT (2 + RADIO_MUX_UART_MAX)
+#define RADIO_MUX_EVENTFD_COUNT (1 + RADIO_MUX_USB_OPEN_MAX + RADIO_MUX_UART_MAX)
 // Frame-pool slots per transport. A consumer's bound queue should hold at least this many events plus 2, so that
 // GONE and RESET always fit behind the frames it has not taken yet.
 #define RADIO_MUX_POOL_SLOTS 8
@@ -212,6 +213,9 @@ esp_err_t radio_mux_reset(radio_mux_chan_t *ch);
 // Raw channels: takes up to cap received bytes without waiting; 0 when there are none.
 size_t radio_mux_read_raw(radio_mux_chan_t *ch, uint8_t *out, size_t cap);
 const char *radio_mux_chan_id(const radio_mux_chan_t *ch);
+// The open slot (0..RADIO_MUX_USB_OPEN_MAX - 1) a USB channel is open in, or was last open in while it is not; -1 for
+// any other channel or a stale handle. Two USB channels that are open never share one.
+int radio_mux_chan_usb_slot(const radio_mux_chan_t *ch);
 // Whether the attached consumer gets frames on this channel (RX_FRAME, radio_mux_tx of frames) rather than raw bytes:
 // always true on the C6, the consumer's `frames` on a USB channel or a wired radio. Valid from attach (the delivery
 // kind is set before attach is called) until the next attach on the transport.

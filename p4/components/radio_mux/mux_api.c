@@ -214,6 +214,15 @@ const char *radio_mux_chan_id(const radio_mux_chan_t *ch)
     return rec ? rec->id : NULL;
 }
 
+int radio_mux_chan_usb_slot(const radio_mux_chan_t *ch)
+{
+    mux_port_t *p;
+    uint32_t gen;
+    const struct radio_mux_chan *rec = mux_handle_chan(ch, &p, &gen);
+
+    return rec && rec->kind == RADIO_MUX_KIND_USB ? (int)(p - g_mux.usb) : -1;
+}
+
 void radio_mux_get_proxy(const radio_mux_chan_t *ch, radio_mux_proxy_settings_t *out)
 {
     mux_port_t *p;

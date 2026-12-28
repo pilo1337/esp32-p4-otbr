@@ -462,7 +462,7 @@ Every radio is a channel: the built-in radio, the ESP32-C6 (`builtin-c6`) or on 
 reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired radios](wired-radios.md)). Concepts, modes and behaviour are in [Radios](radios.md). `GET /device/channels` answers
 
 ```
-{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 1, "uart_max": 2,
+{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 2, "uart_max": 2,
  "channels": [
   {"id": "builtin-c6", "kind": "builtin", "label": "ESP32-C6 (built-in)", "mode": "otbr", "stored_mode": "otbr",
    "state": "running", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null, "uart": null,
@@ -514,10 +514,10 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
   it uses a pin of the [maintenance jumper](#maintenance-jumper-setting) (`false` on the other wired radios). A locked
   radio is in `fault` with the reason `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`, its
   UART is not opened and its stored mode is `off`. Wired radios count toward the 8 channels the board remembers.
-- `usb_open_max` is how many USB dongles the board keeps open at once (1). Every supported dongle that is plugged in is
-  listed; the others are in `standby`. Which one is open: a dongle stored in a mode other than `off` first, else the
-  one already open, else the lowest in the list; unplugging the open one opens a standby one. At most one USB channel
-  is stored in a mode other than `off`: setting a mode on one stores the others `off` in the same commit, also an
+- `usb_open_max` is how many USB dongles the board keeps open at once (2). Every supported dongle that is plugged in is
+  listed; the others are in `standby`. Which are open: dongles stored in a mode other than `off` first, then those
+  already open, then the lowest in the list; unplugging an open one opens a standby one. At most that many USB channels
+  are stored in a mode other than `off`: setting a mode on a further one stores another `off` in the same commit, also an
   unplugged one that holds `otbr` (the Radios page names it). Old stored data with several USB channels in a mode keeps
   the one seen most recently (`last_seen`); without a usable clock, the one in `otbr`, then `ziggurat`, then the
   lowest.

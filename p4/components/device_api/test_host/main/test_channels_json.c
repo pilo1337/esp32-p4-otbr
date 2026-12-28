@@ -103,7 +103,7 @@ TEST_CASE("On a ready channel whose instance runs: channel_state ready, its mode
 
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"running\","
-                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,"
+                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,"
                              "\"modes\":[]}", orchestrator_fields());
 }
 
@@ -121,7 +121,7 @@ TEST_CASE("On an absent dongle stored in otbr: channel_state absent, Thread's st
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"absent\",\"channel_reason\":null,\"mode_state\":\"no_radio\","
                              "\"mode_reason\":\"radio unplugged (usb-10c4-ea60-abc123)\",\"open\":false,\"usb_owner\":\"mux\"}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
+                             "\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}",
                              orchestrator_fields());
 }
 
@@ -135,7 +135,7 @@ TEST_CASE("On the C6 in its boot steps: channel_state reinit with the work, noth
     c.mode_state[0] = '\0';
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"reinit\",\"channel_reason\":\"boot steps\",\"mode_state\":null,"
-                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,"
+                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,"
                              "\"modes\":[]}", orchestrator_fields());
 }
 
@@ -151,7 +151,7 @@ TEST_CASE("On the C6 in a firmware fault: channel_state fault with its reason", 
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"fault\",\"channel_reason\":\"no RCP firmware on the C6\","
                              "\"mode_state\":\"fault\",\"mode_reason\":\"no rcp firmware\",\"open\":true,\"usb_owner\":null}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
+                             "\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}",
                              orchestrator_fields());
 }
 
@@ -184,17 +184,17 @@ TEST_CASE("On a standby dongle: mode off, its stored_mode, channel_state standby
     TEST_ASSERT_NOT_NULL(strstr(body, "\"mode\":\"off\",\"stored_mode\":\"rcp-proxy\",\"state\":\"idle\","));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"standby\",\"channel_reason\":\"usb-1a86-55d4 is open\","
                              "\"mode_state\":null,\"mode_reason\":null,\"open\":false,\"usb_owner\":\"mux\"}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", orchestrator_fields());
+                             "\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}", orchestrator_fields());
 }
 
-TEST_CASE("On the channels body: usb_open_max is RADIO_MUX_USB_OPEN_MAX (1)", "[device_api]")
+TEST_CASE("On the channels body: usb_open_max is RADIO_MUX_USB_OPEN_MAX (2)", "[device_api]")
 {
     static radio_mux_snapshot_t s;
 
     memset(&s, 0, sizeof(s));
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL(1, RADIO_MUX_USB_OPEN_MAX);
-    TEST_ASSERT_NOT_NULL(strstr(body, ",\"usb_open_max\":1,\"uart_max\":2,"));
+    TEST_ASSERT_EQUAL(2, RADIO_MUX_USB_OPEN_MAX);
+    TEST_ASSERT_NOT_NULL(strstr(body, ",\"usb_open_max\":2,\"uart_max\":2,"));
 }
 
 TEST_CASE("On a USB channel while USB/IP owns the host: usb_owner usbip; the built-in channel: usb_owner null",
@@ -225,7 +225,7 @@ TEST_CASE("On Thread with no channel stored in otbr: modes lists it with channel
         .mode = RADIO_MUX_MODE_OTBR, .chan = -1, .reboot_on_change = false,
     };
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":["
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":["
                              "{\"mode\":\"otbr\",\"channel\":null,\"state\":\"no_radio\","
                              "\"reason\":\"no channel in otbr\",\"reboot_on_change\":false}]}", body);
 }
@@ -290,7 +290,7 @@ TEST_CASE("On the registry snapshot: the C6 has the spec's fields in order, usb 
         "\"counters\":{\"frames_in\":10,\"frames_out\":9,\"bytes_in\":1000,\"bytes_out\":900,\"drops\":1,\"resets\":2,"
         "\"rx_errors\":3,\"uart_errors\":4},"
         "\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"running\",\"mode_reason\":null,"
-        "\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
+        "\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}",
         body);
 }
 
@@ -311,7 +311,7 @@ TEST_CASE("On the registry snapshot: a dongle in rcp-proxy has usb, the proxy's 
         "\"counters\":{\"frames_in\":0,\"frames_out\":0,\"bytes_in\":0,\"bytes_out\":0,\"drops\":0,\"resets\":0,"
         "\"rx_errors\":0,\"uart_errors\":0},"
         "\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"connected\",\"mode_reason\":null,"
-        "\"open\":true,\"usb_owner\":\"mux\"}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
+        "\"open\":true,\"usb_owner\":\"mux\"}],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}",
         body);
 }
 
@@ -338,7 +338,7 @@ TEST_CASE("On no channel (before the mux starts): an empty list", "[device_api]"
 
     memset(&s, 0, sizeof(s));
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[],\"channels\":[],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On a build with every consumer: available_modes lists off, otbr, ziggurat, rcp-proxy in enum order",
@@ -349,7 +349,7 @@ TEST_CASE("On a build with every consumer: available_modes lists off, otbr, zigg
     memset(&s, 0, sizeof(s));
     s.available_modes = MODES_BUILT_IN | RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_ZIGGURAT);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"ziggurat\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"ziggurat\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}",
                              body);
 }
 
@@ -360,7 +360,7 @@ TEST_CASE("On only off set: available_modes renders [\"off\"]", "[device_api]")
     memset(&s, 0, sizeof(s));
     s.available_modes = RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_OFF);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On unavailable and invalid bits set: they are never listed", "[device_api]")
@@ -371,7 +371,7 @@ TEST_CASE("On unavailable and invalid bits set: they are never listed", "[device
     s.available_modes = RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_OFF) | RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_UNAVAILABLE) |
                         RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_INVALID);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":2,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On an unplugged dongle: mode unavailable, stored_mode the mode it returns to", "[device_api]")

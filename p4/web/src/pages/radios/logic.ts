@@ -173,10 +173,10 @@ export function closingNote(
         `Saving closes ${closed.label}; it goes off.${pick === 'otbr' || pick === 'ziggurat' ? ' The board also reboots.' : ''}`,
       );
   }
+  const max = openMax(snapshot);
+  const rule = max === 1 ? 'only one USB radio keeps a mode' : `only ${max} USB radios keep a mode`;
   for (const h of holdersOff(snapshot, ch, pick, closed))
-    parts.push(
-      `${h.radio.label} stops holding ${h.stops}: only one USB radio keeps a mode, so it is stored off.`,
-    );
+    parts.push(`${h.radio.label} stops holding ${h.stops}: ${rule}, so it is stored off.`);
   return parts.join(' ');
 }
 

@@ -419,6 +419,9 @@ describe('radios.logic', () => {
         'SLZB-06 stops holding Zigbee',
       );
     });
+    it('with two open slots, one holder keeps its mode', () => {
+      expect(closingNote({ ...SNAP_HOLDER, usb_open_max: 2 }, OLLY_IDLE, 'rcp-proxy')).toBe('');
+    });
     it('a holder in rcp-proxy and the built-in radio are never named', () => {
       expect(
         closingNote(snap([C6, OLLY_IDLE, SLZB], { usb_open_max: 1 }), OLLY_IDLE, 'rcp-proxy'),

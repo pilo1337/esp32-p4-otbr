@@ -26,7 +26,7 @@ stops Thread until you set another radio to Thread. An RCP proxy can run beside 
 ## Supported dongles
 
 - USB bridges: CP210x, CH34x (CH340) and plain CDC-ACM. Other bridges (FTDI, for example) are listed but can't be used.
-- Several dongles can be plugged in, and one is open at a time: see [Several dongles](#several-dongles).
+- Several dongles can be plugged in, and two are open at a time: see [Several dongles](#several-dongles).
 - Tested with the ZigStar OllyZig (CH340 bridge, TI CC2652 with OpenThread RCP firmware).
 
 When you plug a dongle in, the board checks its firmware (under a second for a Thread radio, up to about 4.5 s for one that answers nothing) and shows it in the **Firmware** column:
@@ -60,10 +60,12 @@ Open **Hardware › Radios** (`http://<board>/ui/radios`).
 
 ## Several dongles
 
-You can plug in more than one dongle, for example two behind a hub. All of them are listed on the Radios page, but only
-one is **open**: the board uses one USB radio at a time, and you pick which.
+You can plug in more than one dongle, for example two behind a hub. All of them are listed on the Radios page, and up to
+**two** are **open**: the board uses two USB radios at a time, for example a Zigbee and a Z-Wave dongle, both in **RCP
+proxy** mode. Give each proxy its own **Local port**: both start with 6638, and two radios can't listen on the same one.
+Behind a hub, set the [USB port speed](#usb-port-speed) to Full-Speed. The rest of this section is about a third dongle.
 
-- The open dongle runs its mode. The others show **Standby**, with their stored mode and the reason ("... is open").
+- The open dongles run their modes. The others show **Standby**, with their stored mode and the reason ("... is open").
   A standby row is not greyed out: the dongle is plugged in and working, just not open.
 - To use a standby dongle, open its **Configure** dialog and pick a mode. The page says "Saving closes *the open
   dongle*; it goes off". With **RCP proxy** the switch happens at once. With **Thread border router** or **Zigbee** the
@@ -75,11 +77,11 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
   change and reboots, also for **RCP proxy**. Unless you picked that same mode (it then moves to the new dongle), the
   page says "Saving closes *the open dongle*; it goes off and Thread stops. The board reboots." (or Zigbee), and after
   the reboot no radio runs it until you set one.
-- Only one USB radio keeps a mode. Picking a mode other than **Off** on a dongle stores every other USB radio **Off**,
+- Only two USB radios keep a mode. Picking a mode other than **Off** on a third one stores one of the others **Off**,
   also one that is unplugged. If that one held Thread, the page says "*its name* stops holding Thread": Thread does not
   come back when you plug it in again. Likewise "*its name* stops holding Zigbee" for one that held Zigbee. Picking
   **Thread border router** moves Thread instead, and picking **Zigbee** moves Zigbee.
-- Unplugging the open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
+- Unplugging an open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
   whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
   dongle that is running a mode.
 - Two dongles of the same model that report no serial number get the same id, and the board lists only the first.
@@ -96,7 +98,7 @@ add one.
 - Like a dongle, a wired radio gets its firmware checked and runs one mode. A spinel RCP can run Thread, Zigbee or the
   RCP proxy; EZSP or ZNP coordinator firmware only the RCP proxy.
 - Unlike a dongle, it has no plug: it stays listed until you delete it. Its wiring changes (and it is deleted) only while its mode is
-  **Off**. The "one USB radio keeps a mode" rule does not apply to it.
+  **Off**. The "two USB radios keep a mode" rule does not apply to it.
 - A wired radio on GPIO 4, 5 or 22 is locked (off, in fault) after a restart with the maintenance jumper on in the
   settings; see [Wired radios](wired-radios.md#the-maintenance-jumpers-pins).
 - [USB/IP](usbip.md) leaves a wired radio alone.

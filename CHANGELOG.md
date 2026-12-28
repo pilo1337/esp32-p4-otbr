@@ -9,6 +9,8 @@ release's `versions.txt`.
 
 ### Added
 
+- Two USB dongles can be open at once, each in its own mode, for example a Zigbee and a Z-Wave dongle in RCP proxy mode on
+  two ports. A third one waits in standby. See `docs/radios.md`. Not yet tested on a board.
 - Packet capture in the browser: **System › Packet capture** shows Thread and Zigbee frames live, decoded and decrypted,
   with Wireshark's display filters, fields and bytes, also on a phone. No Wireshark is needed. The packet analyzer
   (Wiregasm, about 22 MB) is loaded from cdn.jsdelivr.net only when you press **Load packet analyzer**; without internet

@@ -16,9 +16,9 @@ extern "C" {
 
 // lwIP sockets one channel in rcp-proxy holds at most: a TCP listener, its client and one connection being refused.
 #define RCP_PROXY_CHANNEL_SOCKETS 3
-// lwIP sockets the proxy holds at most: every channel the mux can have open in rcp-proxy at once (the C6, the one open
-// USB device and each wired radio).
-#define RCP_PROXY_SOCKETS ((2 + RADIO_MUX_UART_MAX) * RCP_PROXY_CHANNEL_SOCKETS)
+// lwIP sockets the proxy holds at most: every channel the mux can have open in rcp-proxy at once (the C6, each
+// USB open slot and each wired radio).
+#define RCP_PROXY_SOCKETS ((1 + RADIO_MUX_USB_OPEN_MAX + RADIO_MUX_UART_MAX) * RCP_PROXY_CHANNEL_SOCKETS)
 // Eventfds the proxy creates (its kick eventfd); app_main adds it to the eventfd VFS registration.
 #define RCP_PROXY_EVENTFD_COUNT 1
 
