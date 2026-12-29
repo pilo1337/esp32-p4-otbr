@@ -49,6 +49,7 @@ jobs:
       - name: Host tests of the radio path (rcp_proxy, radio_mux)
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_EXPORT" >/dev/null
           for dir in p4/components/rcp_proxy/test_host p4/components/radio_mux/test_host; do
             idf.py -C "$dir" --preview set-target linux >/dev/null
             idf.py -C "$dir" build >/dev/null
