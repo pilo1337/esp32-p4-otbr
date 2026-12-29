@@ -322,6 +322,16 @@ TEST_CASE("On a baud rate not in the list (0, 9600, 115201, 3000000): returns fa
     TEST_ASSERT_FALSE(radio_mux_baud_ok(3000000));
 }
 
+/* ---- radio_mux_line_coding_readable ---- */
+
+TEST_CASE("On 0658:0200 (Z-Wave stick): the line coding is not readable; on other devices it is", "[radio_mux]")
+{
+    TEST_ASSERT_FALSE(radio_mux_line_coding_readable(0x0658, 0x0200));
+    TEST_ASSERT_TRUE(radio_mux_line_coding_readable(0x0658, 0x0280));
+    TEST_ASSERT_TRUE(radio_mux_line_coding_readable(0x10C4, 0xEA60));
+    TEST_ASSERT_TRUE(radio_mux_line_coding_readable(0x303A, 0x1001));
+}
+
 /* ---- radio_mux_pick_driver ---- */
 
 TEST_CASE("On 10c4:ea60, 10c4:ea70, 10c4:ea71: returns RADIO_MUX_DRV_CP210X", "[radio_mux]")

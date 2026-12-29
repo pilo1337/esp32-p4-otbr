@@ -311,7 +311,10 @@ static esp_err_t serial_setup(mux_port_t *p, uint32_t baud, bool flow, char *err
     }
     cdc_acm_line_coding_t back = {0};
 
-    if (cdc_acm_host_line_coding_get(u->hdl, &back) == ESP_OK) { // CH34x cannot read it back: nothing to compare
+    // CH34x cannot read it back (the get fails); a Z-Wave stick answers with garbage (radio_mux_line_coding_readable):
+    // nothing to compare in either case.
+    if (radio_mux_line_coding_readable(p->dev.vid, p->dev.pid) &&
+        cdc_acm_host_line_coding_get(u->hdl, &back) == ESP_OK) {
         const radio_mux_baud_t v = radio_mux_baud_verdict(baud, back.dwDTERate);
 
         if (v != RADIO_MUX_BAUD_EXACT) {

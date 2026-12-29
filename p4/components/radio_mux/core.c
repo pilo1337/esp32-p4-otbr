@@ -13,6 +13,7 @@
 
 #define VID_SILABS 0x10C4
 #define VID_WCH 0x1A86
+#define VID_SIGMA 0x0658 // Sigma Designs, now Silicon Labs: Z-Wave sticks
 
 #define CP210X_FLOW_LIMIT 128
 #define CP210X_HANDSHAKE_OFF 0x00000001
@@ -234,6 +235,11 @@ bool radio_mux_baud_ok(uint32_t baud)
         }
     }
     return false;
+}
+
+bool radio_mux_line_coding_readable(uint16_t vid, uint16_t pid)
+{
+    return !(vid == VID_SIGMA && pid == 0x0200);
 }
 
 radio_mux_baud_t radio_mux_baud_verdict(uint32_t requested, uint32_t actual)

@@ -969,4 +969,7 @@ the sequence above.
    the remaining length came back larger than the data stage and `hcd_dwc.c` `_buffer_parse_ctrl` asserted
    (`rem_len <= (transfer->num_bytes - sizeof(usb_setup_packet_t))`, espressif/usb 1.6.0). The USB host's own
    enumeration rounds its IN requests the same way. Host test: the upstream `host_test` mocks complete a transfer
-   with `actual_num_bytes = num_bytes`, which the new check accepts. Not yet confirmed on the device.
+   with `actual_num_bytes = num_bytes`, which the new check accepts. Confirmed on the device (2026-12-29): the UZB
+   answers GET_LINE_CODING with the 8-byte setup packet itself (`a1 21 ...`, read as 8609 baud), one byte more than
+   wLength; with this patch the board keeps running, and radio_mux skips the read-back for 0658:0200
+   (`radio_mux_line_coding_readable`).

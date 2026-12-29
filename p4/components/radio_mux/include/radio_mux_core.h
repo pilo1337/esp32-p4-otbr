@@ -375,6 +375,11 @@ bool radio_mux_baud_ok(uint32_t baud);
 // EXACT when equal, CLOSE within 3 % (integer arithmetic), FAR otherwise (actual 0 included).
 radio_mux_baud_t radio_mux_baud_verdict(uint32_t requested, uint32_t actual);
 
+// Whether the line coding a device reports (GET_LINE_CODING) means anything. False for Z-Wave 500/700 sticks with
+// native USB (0658:0200, Sigma Designs / Silicon Labs: Z-Wave.Me UZB, Aeotec Z-Stick Gen5): they answer with the
+// setup packet itself (read as 8609 baud) and ignore the baud; their serial API is fixed. True for every other device.
+bool radio_mux_line_coding_readable(uint16_t vid, uint16_t pid);
+
 // CP210x SET_FLOW payload (CP210X_SERIAL_STATUS layout), four little-endian uint32: ulControlHandshake,
 // ulFlowReplace, ulXonLimit, ulXoffLimit.
 void radio_mux_cp210x_flow(bool on, uint8_t out[RADIO_MUX_CP210X_FLOW_LEN]);
