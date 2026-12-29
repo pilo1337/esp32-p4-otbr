@@ -957,3 +957,16 @@ the sequence above.
   fallback for lookups of Thread devices, `netcfg/dns_glue.c`). lwIP options that change `struct netif` stay untouched
   (`CONFIG_LWIP_PPP_SUPPORT=y`,
   `CONFIG_LWIP_NUM_NETIF_CLIENT_DATA=0`, no VLAN hook).
+63. Applied (Z-Wave.Me UZB, 2026-12-29). `usb_host_cdc_acm`: IN data stages of control transfers rounded up to EP0's
+   MPS. `include/esp_private/cdc_host_common.h`: new field `ep0_mps` in `cdc_dev_t`, set in `cdc_acm_host_open_v2`
+   from `bMaxPacketSize0`. `cdc_acm_host.c`: the EP0 transfer is allocated with `CDC_ACM_CTRL_BUFFER_SIZE` (64 + setup
+   packet); `cdc_acm_host_send_custom_request` keeps the old limit for the caller (`wLength` + setup packet <= 64,
+   `ESP_ERR_INVALID_SIZE` otherwise), but gives an IN request `num_bytes` = setup + `wLength` rounded up to the MPS
+   (`usb_round_up_to_mps`, `usb/usb_helpers.h`); the setup packet keeps `wLength`; an IN answer needs at least
+   `wLength` bytes (more are dropped), OUT unchanged. Reason: a Z-Wave.Me UZB (0658:0200) plugged into the P4 reset
+   the board in a loop during the firmware detection: `serial_setup` reads the line coding back (GET_LINE_CODING,
+   wLength 7), and the DWC host's scatter-gather DMA counts the received packet against the 7-byte IN descriptor;
+   the remaining length came back larger than the data stage and `hcd_dwc.c` `_buffer_parse_ctrl` asserted
+   (`rem_len <= (transfer->num_bytes - sizeof(usb_setup_packet_t))`, espressif/usb 1.6.0). The USB host's own
+   enumeration rounds its IN requests the same way. Host test: the upstream `host_test` mocks complete a transfer
+   with `actual_num_bytes = num_bytes`, which the new check accepts. Not yet confirmed on the device.

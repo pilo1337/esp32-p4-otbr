@@ -66,6 +66,7 @@ struct cdc_dev_s {
     } notif;                              // Structure with Notif pipe data
 
     usb_transfer_t *ctrl_transfer;        // CTRL (endpoint 0) transfer
+    uint8_t ep0_mps;                      // EP0 max packet size (bMaxPacketSize0), for IN data stages
     SemaphoreHandle_t ctrl_mux;           // CTRL mutex
     cdc_acm_uart_state_t serial_state;    // Serial State
     cdc_comm_protocol_t comm_protocol;

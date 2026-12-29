@@ -19,6 +19,7 @@
 #include "esp_system.h"
 
 #include "usb/usb_host.h"
+#include "usb/usb_helpers.h"
 #include "usb/cdc_acm_host.h"
 #include "cdc_host_descriptor_parsing.h"
 #include "cdc_host_common.h"
@@ -30,6 +31,9 @@ static const char *TAG = "cdc_acm";
 
 // Control transfer constants
 #define CDC_ACM_CTRL_TRANSFER_SIZE (64)   // All standard CTRL requests and responses fit in this size
+// The EP0 buffer has room for one full 64-byte IN data packet after the setup packet: an IN data stage is
+// rounded up to EP0's MPS (cdc_acm_host_send_custom_request), so it can be up to 64 bytes for a short request.
+#define CDC_ACM_CTRL_BUFFER_SIZE (CDC_ACM_CTRL_TRANSFER_SIZE + sizeof(usb_setup_packet_t))
 
 #if CONFIG_IDF_TARGET_LINUX
 #define CDC_ACM_CTRL_TIMEOUT_MS    (1000) // To shorten transfer timeout errors on the linux target
@@ -693,7 +697,7 @@ static esp_err_t cdc_acm_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_des
 
     // 2. Setup control transfer
     ESP_GOTO_ON_ERROR(
-        usb_host_transfer_alloc(CDC_ACM_CTRL_TRANSFER_SIZE, 0, &cdc_dev->ctrl_transfer),
+        usb_host_transfer_alloc(CDC_ACM_CTRL_BUFFER_SIZE, 0, &cdc_dev->ctrl_transfer),
         err, TAG,);
     cdc_dev->ctrl_transfer->timeout_ms = 1000;
     cdc_dev->ctrl_transfer->bEndpointAddress = 0;
@@ -796,6 +800,7 @@ esp_err_t cdc_acm_host_open_v2(const cdc_acm_host_open_config_t *open_config, cd
     const usb_device_desc_t *device_desc;
     ESP_ERROR_CHECK(usb_host_get_device_descriptor(cdc_dev->dev_hdl, &device_desc));
     ESP_ERROR_CHECK(usb_host_get_active_config_descriptor(cdc_dev->dev_hdl, &config_desc));
+    cdc_dev->ep0_mps = device_desc->bMaxPacketSize0;
 
     // Parse the required interface descriptor
     cdc_parsed_info_t cdc_info;
@@ -1321,7 +1326,7 @@ esp_err_t cdc_acm_host_send_custom_request(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bm
     if (wLength > 0) {
         CDC_ACM_CHECK(data, ESP_ERR_INVALID_ARG);
     }
-    CDC_ACM_CHECK(cdc_dev->ctrl_transfer->data_buffer_size >= wLength + sizeof(usb_setup_packet_t), ESP_ERR_INVALID_SIZE);
+    CDC_ACM_CHECK(CDC_ACM_CTRL_TRANSFER_SIZE >= wLength + sizeof(usb_setup_packet_t), ESP_ERR_INVALID_SIZE);
 
     esp_err_t ret;
 
@@ -1344,7 +1349,18 @@ esp_err_t cdc_acm_host_send_custom_request(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bm
         memcpy(start_of_data, data, wLength);
     }
 
-    cdc_dev->ctrl_transfer->num_bytes = wLength + sizeof(usb_setup_packet_t);
+    // An IN data stage is given EP0's MPS rounded up (the setup packet keeps wLength): the DWC host DMA counts the
+    // received packet against the descriptor, so a device that answers with more than wLength (Z-Wave.Me UZB
+    // 0658:0200 on GET_LINE_CODING) would underflow it and hit the assert in hcd_dwc.c _buffer_parse_ctrl.
+    // Only wLength bytes are handed back.
+    size_t data_stage_len = wLength;
+    if (in_transfer && wLength > 0 && cdc_dev->ep0_mps > 0) {
+        data_stage_len = usb_round_up_to_mps(wLength, cdc_dev->ep0_mps);
+        if (data_stage_len + sizeof(usb_setup_packet_t) > cdc_dev->ctrl_transfer->data_buffer_size) {
+            data_stage_len = wLength; // larger EP0 than the buffer allows: the old behaviour
+        }
+    }
+    cdc_dev->ctrl_transfer->num_bytes = data_stage_len + sizeof(usb_setup_packet_t);
     ESP_GOTO_ON_ERROR(
         usb_host_transfer_submit_control(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->ctrl_transfer),
         unblock, TAG, "CTRL transfer failed");
@@ -1357,7 +1373,10 @@ esp_err_t cdc_acm_host_send_custom_request(cdc_acm_dev_hdl_t cdc_hdl, uint8_t bm
     }
 
     ESP_GOTO_ON_FALSE(cdc_dev->ctrl_transfer->status == USB_TRANSFER_STATUS_COMPLETED, ESP_ERR_INVALID_RESPONSE, unblock, TAG, "Control transfer error");
-    ESP_GOTO_ON_FALSE(cdc_dev->ctrl_transfer->actual_num_bytes == cdc_dev->ctrl_transfer->num_bytes, ESP_ERR_INVALID_RESPONSE, unblock, TAG, "Incorrect number of bytes transferred");
+    // IN: at least wLength bytes (a short answer is an error, as before; extra bytes are dropped). OUT: all of them.
+    ESP_GOTO_ON_FALSE(in_transfer ? cdc_dev->ctrl_transfer->actual_num_bytes >= wLength + sizeof(usb_setup_packet_t)
+                      : cdc_dev->ctrl_transfer->actual_num_bytes == cdc_dev->ctrl_transfer->num_bytes,
+                      ESP_ERR_INVALID_RESPONSE, unblock, TAG, "Incorrect number of bytes transferred");
 
     // For OUT transfers, we must transfer data ownership to user
     if (in_transfer) {
