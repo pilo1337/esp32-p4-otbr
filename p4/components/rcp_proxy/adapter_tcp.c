@@ -98,6 +98,7 @@ static void lose_peer(proxy_t *p, const char *why)
         p->sniffing = false;
         close(p->fd);
         p->fd = -1;
+        rcp_proxy_ring_clear(&p->ring); // the radio's bytes queued for it (rcp_proxy_held_gets_radio)
         ESP_LOGD(TAG, "%s: a new client: %s", p->id, why);
         return;
     }
@@ -253,6 +254,7 @@ static void hold_act(proxy_t *p, rcp_proxy_hold_act_t a)
         p->sniffing = false;
         refuse(p->fd);
         p->fd = -1;
+        rcp_proxy_ring_clear(&p->ring); // the radio's bytes queued for it (rcp_proxy_held_gets_radio)
         p->refused++;
         if (p->http_log_ms == 0 || now - p->http_log_ms >= HTTP_LOG_MS) {
             p->http_log_ms = now;
@@ -262,10 +264,11 @@ static void hold_act(proxy_t *p, rcp_proxy_hold_act_t a)
         return;
     }
     case RCP_PROXY_HOLD_PASS:
-        p->sniffing = false;
+        // Still sniffing in peer_up: the radio's bytes queued for the held client stay (rcp_proxy_held_gets_radio).
         // On the C6 the held bytes' frames wait out the replayed reset (dropped, rcp_proxy_replay_t): a spinel host's
         // RESET is answered by the reset's own notification, never by the RCP before the reset.
         rcp_proxy_peer_up(p, (struct sockaddr *)&p->sniff_from, true); // every passed client is a new peer session
+        p->sniffing = false;
         rcp_proxy_from_peer(p, p->hold.buf, p->hold.len); // may drop the peer (a raw write that failed)
         return;
     }
@@ -368,7 +371,9 @@ static void tcp_ready(proxy_t *p, fd_set *rd, fd_set *wr)
 
 static esp_err_t tcp_send(proxy_t *p, const uint8_t *d, size_t n)
 {
-    if (p->fd < 0 || p->state != PROXY_CONNECTED) {
+    const bool held = p->sniffing && rcp_proxy_held_gets_radio(p->frames);
+
+    if (p->fd < 0 || (p->state != PROXY_CONNECTED && !held)) {
         return ESP_ERR_INVALID_STATE;
     }
     if (!rcp_proxy_ring_push(&p->ring, d, n)) {

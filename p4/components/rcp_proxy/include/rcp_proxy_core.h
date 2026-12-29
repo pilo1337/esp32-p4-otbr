@@ -161,12 +161,20 @@ typedef enum {
 // infrastructure address); a refused one never replaces the held client.
 rcp_proxy_accept_t rcp_proxy_accept(bool slot_taken, bool held_silent, bool local_allowed, bool peer_allowed);
 
+// TCP listen: whether the radio's bytes go to a held client (accepted, its first bytes not judged yet), and stay queued
+// for it when it becomes the peer. A byte channel (frames false: a Z-Wave stick, anything raw) may speak first: a host
+// that reconnects after a lost link (zwave-js reopening its port) sends nothing until the radio does, and dropping the
+// radio's bytes until the client spoke left both waiting for ever. A frame channel's host (spinel) always speaks first
+// and starts from the radio's reset, so its held client gets nothing. A web page held meanwhile gets bytes it ignores;
+// its request is still refused, nothing of it reaches the radio.
+bool rcp_proxy_held_gets_radio(bool frames);
+
 // TCP listen: the first bytes a new client ever sends are held until RCP_PROXY_SNIFF_LEN of them came or
 // RCP_PROXY_SNIFF_MS passed since the first of them, whichever is first (earlier when they already decide it), so a
 // web page's cross-protocol request (a POST to http://<board>:6638/ from any LAN browser, also over a connection the
 // browser opened earlier and kept idle: a preconnect) never reaches the radio. A client that has sent nothing is never
-// the peer: no radio bytes, no reset replay, no busy flag; it stays held (rcp_proxy_accept: a new connection replaces
-// it), and becomes the peer when its first bytes pass.
+// the peer: no reset replay, no busy flag; it stays held (rcp_proxy_accept: a new connection replaces it), and becomes
+// the peer when its first bytes pass. On a byte channel it gets the radio's bytes meanwhile (rcp_proxy_held_gets_radio).
 #define RCP_PROXY_SNIFF_LEN 8
 #define RCP_PROXY_SNIFF_MS 50
 

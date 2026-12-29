@@ -876,6 +876,13 @@ TEST_CASE("Hold: on a method's prefix long after the accept, then its space in t
     TEST_ASSERT_EQUAL(RCP_PROXY_HOLD_REFUSE, hold_text(&h, " /", 2000 + RCP_PROXY_SNIFF_MS - 1));
 }
 
+TEST_CASE("Held client: gets the radio's bytes on a byte channel (Z-Wave speaks first), nothing on a frame channel",
+          "[rcp_proxy]")
+{
+    TEST_ASSERT_TRUE(rcp_proxy_held_gets_radio(false));
+    TEST_ASSERT_FALSE(rcp_proxy_held_gets_radio(true));
+}
+
 TEST_CASE("Hold: reads at most RCP_PROXY_SNIFF_LEN bytes", "[rcp_proxy]")
 {
     rcp_proxy_hold_t h;

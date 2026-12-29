@@ -46,6 +46,17 @@ jobs:
           cd p4/components/zigbee
           "$HOME/.cargo/bin/rustup" toolchain install
           "$HOME/.cargo/bin/rustup" target add riscv32imafc-unknown-none-elf
+      - name: Host tests of the radio path (rcp_proxy, radio_mux)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          for dir in p4/components/rcp_proxy/test_host p4/components/radio_mux/test_host; do
+            idf.py -C "$dir" --preview set-target linux >/dev/null
+            idf.py -C "$dir" build >/dev/null
+            elf="$(sed -n 's/.*"app_elf": *"\([^"]*\)".*/\1/p' "$dir/build/project_description.json")"
+            "$dir/build/$elf" >host-test.log 2>&1 || { cat host-test.log; exit 1; }
+            tail -n 3 host-test.log
+            grep -q " 0 Failures" host-test.log
+          done
       - name: Build radio projects (C6) and p4 for the NANO
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

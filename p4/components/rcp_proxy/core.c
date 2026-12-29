@@ -224,6 +224,11 @@ static const char *const HTTP_METHODS[] = {
     "GET ", "POST ", "PUT ", "DELETE ", "HEAD ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE ",
 };
 
+bool rcp_proxy_held_gets_radio(bool frames)
+{
+    return !frames;
+}
+
 rcp_proxy_sniff_t rcp_proxy_sniff(const uint8_t *d, size_t n, bool timed_out)
 {
     bool prefix = false; // the bytes are still the start of some method

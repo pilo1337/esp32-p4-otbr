@@ -447,8 +447,8 @@ void rcp_proxy_peer_up(proxy_t *p, const struct sockaddr *peer, bool new_session
     p->state = PROXY_CONNECTED;
     p->last_error[0] = '\0';
     p->up_ms = rcp_proxy_now_ms();
-    if (p->ring_buf) {
-        rcp_proxy_ring_clear(&p->ring); // a new session starts clean
+    if (p->ring_buf && !(p->sniffing && rcp_proxy_held_gets_radio(p->frames))) {
+        rcp_proxy_ring_clear(&p->ring); // a new session starts clean (a held client's queued radio bytes are its own)
     }
     if (p->cut_buf) {
         rcp_proxy_cut_clear(&p->cut);
