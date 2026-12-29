@@ -1,0 +1,62 @@
+# Fast build for one board only: Waveshare ESP32-P4-NANO, chip revision v3.1 and later (this board reports v3.2).
+# Runs on every push to a branch other than master, and by hand (Actions > nano > Run workflow).
+# The full build (build.yml: every board, host tests, release) is unchanged.
+# Artifact "nano-firmware": ESP32-P4-NANO_ESP32-P4-rev3.0.ota (System > Firmware page or POST /device/ota)
+# and c6_rcp.bin (radio firmware of the built-in C6, POST /device/radio/firmware).
+name: nano
+
+on:
+  push:
+    branches-ignore: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: nano-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IDF_EXPORT: /opt/esp/idf/export.sh # the Makefile activates ESP-IDF from here
+  BOARD_ID: ESP32-P4-NANO
+  CHIP_ID: ESP32-P4-rev3.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1 # keep in step with build.yml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true # ziggurat, built from source by the P4 build
+      - uses: actions/setup-node@v7 # the P4 build compiles the web UI (p4/web)
+        with:
+          node-version: 22
+      - name: Install packaging tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq zip >/dev/null
+      - name: Install Rust for ziggurat
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          cd p4/components/zigbee
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustup" target add riscv32imafc-unknown-none-elf
+      - name: Build radio projects (C6) and p4 for the NANO
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make build BOARD_ID="$BOARD_ID" CHIP_ID="$CHIP_ID"
+      - name: OTA bundle and radio firmware
+        run: |
+          make bundle BOARD_ID="$BOARD_ID" CHIP_ID="$CHIP_ID"
+          rcp_dir="$(tools/targets.py radio-build radio_rcp esp32c6 | sed -n 's/^build_dir=//p')"
+          cp "$rcp_dir/c6_rcp.bin" dist/
+          ls -l dist/ | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nano-firmware
+          path: dist/
+          if-no-files-found: error
