@@ -1,7 +1,8 @@
 # Fast build for one board only: Waveshare ESP32-P4-NANO, chip revision v3.1 and later (this board reports v3.2).
 # Runs on every push to a branch other than master, and by hand (Actions > nano > Run workflow).
 # The full build (build.yml: every board, host tests, release) is unchanged.
-# Artifact "nano-firmware": ESP32-P4-NANO_ESP32-P4-rev3.0.ota (System > Firmware page or POST /device/ota)
+# Artifact "nano-firmware": ESP32-P4-NANO_ESP32-P4-rev3.0.ota (System > Firmware page or POST /device/ota),
+# full_nano/ (USB flash: esptool --chip esp32p4 write-flash @flash_args)
 # and c6_rcp.bin (radio firmware of the built-in C6, POST /device/radio/firmware).
 name: nano
 
@@ -54,7 +55,19 @@ jobs:
           make bundle BOARD_ID="$BOARD_ID" CHIP_ID="$CHIP_ID"
           rcp_dir="$(tools/targets.py radio-build radio_rcp esp32c6 | sed -n 's/^build_dir=//p')"
           cp "$rcp_dir/c6_rcp.bin" dist/
-          ls -l dist/ | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Full USB flash (dist/full_nano, esptool --chip esp32p4 write-flash @flash_args inside it)
+        run: |
+          # Same layout as package_release.sh flash_zip: the images of flash_args, flattened, with a flat flash_args.
+          build="p4/build_${BOARD_ID}_${CHIP_ID}"
+          mkdir -p dist/full_nano
+          {
+            head -n 1 "$build/flash_args"
+            tail -n +2 "$build/flash_args" | while read -r offset image; do
+              cp "$build/$image" dist/full_nano/
+              echo "$offset $(basename "$image")"
+            done
+          } >dist/full_nano/flash_args
+          ls -lR dist/ | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: nano-firmware
