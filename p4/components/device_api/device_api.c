@@ -61,6 +61,7 @@
 #include "zigbee_json.h"
 #include "usbip.h"
 #include "usb_json.h"
+#include "sound.h"
 #include "usb_port.h"
 #include "usbip_json.h"
 #include "netnames.h"
@@ -1963,6 +1964,63 @@ static esp_err_t usb_put_handler(httpd_req_t *req)
     return send_json(req, body);
 }
 
+/* ---- /device/sound ---- */
+
+// {"available": bool, "playing": bool}
+static esp_err_t sound_get_handler(httpd_req_t *req)
+{
+    char body[64];
+
+    snprintf(body, sizeof(body), "{\"available\":%s,\"playing\":%s}", sound_available() ? "true" : "false",
+             sound_playing() ? "true" : "false");
+    return send_json(req, body);
+}
+
+// {"rtttl": "<melody>", "volume": 0..100}: starts the melody (replacing one that plays) and answers at once.
+static esp_err_t sound_post_handler(httpd_req_t *req)
+{
+    if (!sound_available()) {
+        return send_error(req, 409, "not_available", "this board has no speaker", true);
+    }
+    const int length_status = device_api_length_check(req->content_len, SOUND_BODY_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send {\"rtttl\": \"<melody>\", \"volume\": 0..100}", true);
+    }
+    char *in = read_small_body(req);
+
+    if (!in) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    static sound_request_t sreq; // the handlers run one at a time on the httpd task
+    const char *detail = NULL;
+    esp_err_t err = sound_request_parse(in, &sreq, &detail);
+
+    free(in);
+    if (err == ESP_ERR_INVALID_SIZE) {
+        return send_error(req, 413, "payload_too_large", "at most 1024 characters and 256 notes", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 400, "bad_value", detail ? detail : "body", false);
+    }
+    err = sound_play(sreq.rtttl, sreq.volume);
+    if (err == ESP_ERR_NO_MEM) {
+        return send_error(req, 500, "no_memory", "no memory for the melody", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "failed", "the audio hardware did not start", false);
+    }
+    httpd_resp_set_status(req, "202 Accepted");
+    return send_json(req, "{\"playing\":true}");
+}
+
+static esp_err_t sound_delete_handler(httpd_req_t *req)
+{
+    sound_stop();
+    return send_json(req, "{\"playing\":false}");
+}
+
 /* ---- /device/names ---- */
 
 #define NAMES_BODY_MAX 512
@@ -3084,6 +3142,9 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/usbip", HTTP_PUT, usbip_put_handler, AUTH_CONN_REQUEST},
         {"/device/usb", HTTP_GET, usb_get_handler, AUTH_CONN_REQUEST},
         {"/device/usb", HTTP_PUT, usb_put_handler, AUTH_CONN_REQUEST},
+        {"/device/sound", HTTP_GET, sound_get_handler, AUTH_CONN_REQUEST},
+        {"/device/sound", HTTP_POST, sound_post_handler, AUTH_CONN_REQUEST},
+        {"/device/sound", HTTP_DELETE, sound_delete_handler, AUTH_CONN_REQUEST},
         {"/device/names", HTTP_GET, names_get_handler, AUTH_CONN_REQUEST},
         {"/device/names", HTTP_PUT, names_put_handler, AUTH_CONN_REQUEST},
         {"/device/time", HTTP_GET, time_get_handler, AUTH_CONN_REQUEST},

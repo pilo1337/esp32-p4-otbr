@@ -62,7 +62,7 @@ TEST_CASE("On GET /metrics and the read-only GET /device/ routes: needs READ", "
         "/metrics", "/device/status", "/device/diag", "/device/network", "/device/names", "/device/time",
         "/device/thread", "/device/thread/router_bans", "/device/topology", "/device/routing", "/device/console",
         "/device/logging", "/device/channels", "/device/zigbee", "/device/usbip", "/device/usb", "/device/pins",
-        "/device/update"
+        "/device/update", "/device/sound"
     };
 
     expect_each(AUTH_SCOPE_READ, HTTP_GET, uris, COUNT(uris));
@@ -245,6 +245,9 @@ TEST_CASE("On every route device_api registers: needs the scope listed, and is g
         {"/device/usbip", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
         {"/device/usb", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
         {"/device/usb", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/sound", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/sound", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/sound", HTTP_DELETE, AUTH_SCOPE_ADMIN, UNGUARDED},
         {"/device/names", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
         {"/device/names", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
         {"/device/time", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},

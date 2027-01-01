@@ -69,6 +69,7 @@ static const rule_t RULES[] = {
     GET_EXACT("/device/usbip", AUTH_SCOPE_READ),
     GET_EXACT("/device/usb", AUTH_SCOPE_READ),
     GET_EXACT("/device/pins", AUTH_SCOPE_READ),
+    GET_EXACT("/device/sound", AUTH_SCOPE_READ),
     GET_EXACT(UPDATE_PATH, AUTH_SCOPE_READ), // but see update_without_check()
 
     // The web UI's files hold no board data.

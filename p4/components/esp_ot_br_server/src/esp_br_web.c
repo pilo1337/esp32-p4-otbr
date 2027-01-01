@@ -97,7 +97,7 @@ httpd_handle_t esp_br_web_get_server(void)
 #define REST_PATH_COUNT     4 /* esp_otbr_thread_rest_register: paths x methods, asserted there */
 #define REST_METHOD_COUNT   7
 #define REST_ROUTE_SLOTS    (REST_PATH_COUNT * REST_METHOD_COUNT)
-#define EXTRA_HANDLER_SLOTS 58      /* device_api (46 registrations, the console and live log WebSockets included, and 7 of the login), /zigbee and the catch-all, plus three slots of headroom (patches 19, 24, 26, 28, 29, 34, 35, 38, 40, 45, 56, 57, 61) */
+#define EXTRA_HANDLER_SLOTS 61      /* device_api (49 registrations, /device/sound's three included, the console and live log WebSockets included, and 7 of the login), /zigbee and the catch-all, plus three slots of headroom (patches 19, 24, 26, 28, 29, 34, 35, 38, 40, 45, 56, 57, 61) */
 /* Patch 12: per-interface policy (spec 5.13). netcfg_request_allowed sends the 403 itself; failing the handler makes the
  * server close the connection. Single mode (the default) allows everything.
  * Patch 61: then the login. auth_gate sends its refusal itself too, and allows everything while the login is off. */

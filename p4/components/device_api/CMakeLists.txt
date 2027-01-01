@@ -17,7 +17,7 @@ idf_component_register(SRCS "device_api.c" "console_ws.c" "logs_ws.c" "diag_hand
                        PRIV_INCLUDE_DIRS "."
                        REQUIRES esp_http_server
                        PRIV_REQUIRES auth board_cores board_header br_core builtin_rcp mbedtls mesh_scan netcfg netnames ot_console radio_mux rcp_proxy rcp_sync reboot_gate routing zigbee sniffer diag metrics esp_br_http_ota esp_http_client self_update logging timesync usbip usb_port
-                                     esp_netif esp_timer esp_partition radio_board app_update esp_app_format esp_system esp_driver_gpio lwip openthread log)
+                                     esp_netif esp_timer esp_partition radio_board sound app_update esp_app_format esp_system esp_driver_gpio lwip openthread log)
 # board.h (test builds only: the C6 reset pin) lives in main, which depends on this component; include it by path.
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../main")
 

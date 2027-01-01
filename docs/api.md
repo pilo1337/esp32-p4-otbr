@@ -158,6 +158,9 @@ curl -X POST -H 'Authorization: Bearer <admin token>' -H 'Content-Type: applicat
 | `DELETE /device/channels/{id}` | forget an unplugged radio, or a wired radio whose mode is `off`, and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6, a plugged-in radio, or a wired radio whose mode is not `off` or onto which Thread is being moved); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
 | `GET /device/usb` | the USB port speed, see [USB port speed](#usb-port-speed) | 500 `storage_failed` |
 | `PUT /device/usb` | `{"speed": "full"\|"high"}`: stores the speed (it applies at the next USB host start, a restart) and answers `{"restart_required": bool}` | 400 `invalid_request`, `length_required`; 413 `payload_too_large` (over 64 bytes); 500 `storage_failed` |
+| `GET /device/sound` | `{"available": bool, "playing": bool}`, see [Sound](#sound) | |
+| `POST /device/sound` | `{"rtttl": "<melody>", "volume": 0..100}` starts the melody, replacing one that plays; 202 `{"playing": true}` | 400 `bad_value` (`detail` names the field), `invalid_request`, `length_required`; 409 `not_available` (no speaker on this board); 413 `payload_too_large` (over 1024 characters or 256 notes); 500 `failed`, `no_memory` |
+| `DELETE /device/sound` | stops the melody; `{"playing": false}` | |
 | `GET /device/zigbee` | Zigbee mode status, see [Zigbee coordinator](#zigbee-coordinator-experimental) | 409 `not_zigbee` (no channel runs `ziggurat`) |
 | `POST /device/reboot` | reboot | 409 `busy` while an update or push runs (other reboots, such as the network trial revert, `net reset` and `DELETE /node`, wait until it ends) |
 | `GET /metrics` | device health and Thread figures in the Prometheus text format, see [metrics](metrics.md) | 500 `no_memory` |
@@ -796,6 +799,26 @@ Full-Speed device behind a hub (no transaction translator). `GET /device/usb` an
 - `PUT /device/usb {"speed": "full"|"high"}` answers `{"restart_required": true}` when the stored value differs from
   `active`: it applies after the next restart (the API does not restart the board; use `POST /device/reboot`).
   Anything else is 400 `invalid_request` and nothing is stored.
+
+### Sound
+
+The ESP32-P4-NANO has a speaker connector (ES8311 codec, NS4150B amplifier). `POST /device/sound` plays an RTTTL
+melody on it, the ring tone format of old mobile phones: `name:d=4,o=5,b=100:8e6,8d#6,p,16c.7`. The defaults after the
+first `:` are optional (`d` duration 1, 2, 4, 8, 16 or 32, default 4; `o` octave 3 to 8, default 6; `b` beats per
+minute 25 to 900, default 63); each note is `[duration]letter[#][.][octave][.]`, `p` a pause. `volume` is 0 to 100
+(default 60). The answer comes at once; a new melody replaces one that plays. The amplifier is on only while a melody
+plays. Other boards answer 409 `not_available`; `GET` says `"available": false` there.
+
+Home Assistant, in `configuration.yaml`:
+
+```yaml
+rest_command:
+  nano_melody:
+    url: "http://<board>/device/sound"
+    method: POST
+    content_type: "application/json"
+    payload: '{"rtttl": "{{ rtttl }}", "volume": {{ volume | default(60) }}}'
+```
 
 ### Zigbee coordinator (experimental)
 

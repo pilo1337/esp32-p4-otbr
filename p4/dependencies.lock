@@ -40,6 +40,16 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.11.0
+  espressif/esp_codec_dev:
+    component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.6.2
   espressif/esp_ot_cli_extension:
     component_hash: 1f2cc33cca0d2c50d5f5af13b65c1a6c07453258317f034f1a20e84a2f2dbcc7
     dependencies:
@@ -293,6 +303,7 @@ dependencies:
 direct_dependencies:
 - espressif/cjson
 - espressif/esp-serial-flasher
+- espressif/esp_codec_dev
 - espressif/esp_ot_cli_extension
 - espressif/esp_serial_slave_link
 - espressif/ethernet_init
@@ -302,6 +313,6 @@ direct_dependencies:
 - espressif/usb_host_ch34x_vcp
 - espressif/usb_host_cp210x_vcp
 - idf
-manifest_hash: a2b5997f881e55c620afe24932de669a40aedf5b301cd4ca9999d6de256d0dda
+manifest_hash: d58b0054c1d66b7b3330bc626a9fba66d139780f308e6e8b122d17f6aa109923
 target: esp32p4
 version: 3.0.0

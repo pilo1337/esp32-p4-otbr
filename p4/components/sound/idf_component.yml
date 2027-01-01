@@ -1,0 +1,10 @@
+dependencies:
+  espressif/cjson:
+    version: "^1.7.19"
+    rules:
+      - if: "idf_version >= 6.0"
+  # ES8311 codec and the amplifier pin (ESP32-P4-NANO speaker). Only linked on that board, see CMakeLists.txt.
+  espressif/esp_codec_dev:
+    version: "^1.3"
+    rules:
+      - if: "target != linux"
