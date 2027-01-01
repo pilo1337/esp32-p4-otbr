@@ -1966,16 +1966,18 @@ static esp_err_t usb_put_handler(httpd_req_t *req)
 
 /* ---- /device/sound ---- */
 
-// {"available": bool, "playing": bool, "mic": {"level_dbfs": n, "max_10s_dbfs": n} | null}
+// {"available": bool, "playing": bool, "mic": {"level_dbfs", "max_10s_dbfs", "level_dbfs_a", "max_10s_dbfs_a"} | null}
 static esp_err_t sound_get_handler(httpd_req_t *req)
 {
-    char body[160];
-    float level, max10;
+    char body[256];
+    sound_mic_level_t mic;
     int n = snprintf(body, sizeof(body), "{\"available\":%s,\"playing\":%s,\"mic\":",
                      sound_available() ? "true" : "false", sound_playing() ? "true" : "false");
 
-    if (sound_mic_level(&level, &max10)) {
-        snprintf(body + n, sizeof(body) - n, "{\"level_dbfs\":%.1f,\"max_10s_dbfs\":%.1f}}", level, max10);
+    if (sound_mic_level(&mic)) {
+        snprintf(body + n, sizeof(body) - n,
+                 "{\"level_dbfs\":%.1f,\"max_10s_dbfs\":%.1f,\"level_dbfs_a\":%.1f,\"max_10s_dbfs_a\":%.1f}}",
+                 mic.level_dbfs, mic.max_10s_dbfs, mic.level_dbfs_a, mic.max_10s_dbfs_a);
     } else {
         snprintf(body + n, sizeof(body) - n, "null}");
     }

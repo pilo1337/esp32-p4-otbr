@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "aweight.h"
 #include "sound.h"
 
 #if OTBR_SOUND_ES8311
@@ -50,8 +51,11 @@ static esp_err_t s_init_err = ESP_ERR_INVALID_STATE; // of sound_start()
 #define MIC_GAIN_DB 24.0f
 #define MIC_BLOCK 1600 // stereo frames: 100 ms
 static float s_level_db[10]; // the RMS of each of the last ten seconds, dBFS
+static float s_level_a_db[10]; // the same, A-weighted
 static atomic_int s_level_centi = -12000; // last second's RMS, hundredths of a dBFS
 static atomic_int s_max10_centi = -12000; // the loudest second of the last ten
+static atomic_int s_level_a_centi = -12000; // A-weighted
+static atomic_int s_max10_a_centi = -12000;
 static rtttl_note_t *s_pending; // the next melody, owned by the task once taken
 static size_t s_pending_count;
 static int s_pending_volume;
@@ -231,44 +235,61 @@ static void sound_task(void *arg)
 }
 
 // The microphone's level: 100 ms blocks of the left channel (the ADC), one RMS per second, the last ten kept.
+static float to_db(double sum, uint32_t n)
+{
+    const double rms = sqrt(sum / n) / 32768.0;
+
+    return rms > 1e-6 ? (float)(20.0 * log10(rms)) : -120.0f;
+}
+
+static float ring_max(const float *ring)
+{
+    float max = -120.0f;
+
+    for (int i = 0; i < 10; i++) {
+        if (ring[i] > max) {
+            max = ring[i];
+        }
+    }
+    return max;
+}
+
 static void mic_task(void *arg)
 {
     (void)arg;
     static int16_t buf[MIC_BLOCK * 2];
-    double sum = 0;
+    aweight_t aw;
+    double sum = 0, sum_a = 0;
     uint32_t n = 0;
     int idx = 0;
 
+    aweight_reset(&aw);
     for (;;) {
         if (esp_codec_dev_read(s_mic, buf, sizeof(buf)) != ESP_CODEC_DEV_OK) {
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
         for (int i = 0; i < MIC_BLOCK; i++) {
-            const double v = buf[2 * i];
+            const float v = buf[2 * i];
+            const float a = aweight_step(&aw, v);
 
-            sum += v * v;
+            sum += (double)v * v;
+            sum_a += (double)a * a;
         }
         n += MIC_BLOCK;
         if (n < SAMPLE_RATE) {
             continue;
         }
-        const double rms = sqrt(sum / n) / 32768.0;
-        const float db = rms > 1e-6 ? (float)(20.0 * log10(rms)) : -120.0f;
-
+        s_level_db[idx] = to_db(sum, n);
+        s_level_a_db[idx] = to_db(sum_a, n);
+        atomic_store(&s_level_centi, (int)lroundf(s_level_db[idx] * 100));
+        atomic_store(&s_level_a_centi, (int)lroundf(s_level_a_db[idx] * 100));
+        atomic_store(&s_max10_centi, (int)lroundf(ring_max(s_level_db) * 100));
+        atomic_store(&s_max10_a_centi, (int)lroundf(ring_max(s_level_a_db) * 100));
         sum = 0;
+        sum_a = 0;
         n = 0;
-        s_level_db[idx] = db;
         idx = (idx + 1) % 10;
-        float max = -120.0f;
-
-        for (int i = 0; i < 10; i++) {
-            if (s_level_db[i] > max) {
-                max = s_level_db[i];
-            }
-        }
-        atomic_store(&s_level_centi, (int)lroundf(db * 100));
-        atomic_store(&s_max10_centi, (int)lroundf(max * 100));
     }
 }
 
@@ -276,6 +297,7 @@ esp_err_t sound_start(void)
 {
     for (int i = 0; i < 10; i++) {
         s_level_db[i] = -120.0f;
+        s_level_a_db[i] = -120.0f;
     }
     s_lock = xSemaphoreCreateMutex();
     if (!s_lock) {
@@ -297,13 +319,15 @@ bool sound_available(void)
     return s_init_err == ESP_OK;
 }
 
-bool sound_mic_level(float *level_dbfs, float *max_10s_dbfs)
+bool sound_mic_level(sound_mic_level_t *out)
 {
     if (s_init_err != ESP_OK) {
         return false;
     }
-    *level_dbfs = atomic_load(&s_level_centi) / 100.0f;
-    *max_10s_dbfs = atomic_load(&s_max10_centi) / 100.0f;
+    out->level_dbfs = atomic_load(&s_level_centi) / 100.0f;
+    out->max_10s_dbfs = atomic_load(&s_max10_centi) / 100.0f;
+    out->level_dbfs_a = atomic_load(&s_level_a_centi) / 100.0f;
+    out->max_10s_dbfs_a = atomic_load(&s_max10_a_centi) / 100.0f;
     return true;
 }
 
@@ -365,10 +389,9 @@ esp_err_t sound_start(void)
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-bool sound_mic_level(float *level_dbfs, float *max_10s_dbfs)
+bool sound_mic_level(sound_mic_level_t *out)
 {
-    (void)level_dbfs;
-    (void)max_10s_dbfs;
+    (void)out;
     return false;
 }
 

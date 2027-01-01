@@ -33,9 +33,15 @@ esp_err_t sound_start(void);
 /* Whether the speaker works: this board has it and sound_start() succeeded. */
 bool sound_available(void);
 
-/* The microphone's level in dBFS: the last second's RMS and the loudest second of the last ten. False without the
- * microphone. */
-bool sound_mic_level(float *level_dbfs, float *max_10s_dbfs);
+typedef struct {
+    float level_dbfs;     // the last second's RMS
+    float max_10s_dbfs;   // the loudest second of the last ten
+    float level_dbfs_a;   // the same, A-weighted (aweight.h)
+    float max_10s_dbfs_a;
+} sound_mic_level_t;
+
+/* The microphone's level in dBFS, plain and A-weighted. False without the microphone. */
+bool sound_mic_level(sound_mic_level_t *out);
 
 /* Starts playing `rtttl` at `volume` (0..100), replacing a melody that plays. Returns at once. ESP_ERR_NOT_SUPPORTED
  * without the speaker, ESP_ERR_INVALID_ARG/ESP_ERR_INVALID_SIZE as rtttl_parse, ESP_ERR_NO_MEM, ESP_FAIL when the
