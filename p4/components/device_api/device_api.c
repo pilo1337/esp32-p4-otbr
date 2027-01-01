@@ -1966,13 +1966,19 @@ static esp_err_t usb_put_handler(httpd_req_t *req)
 
 /* ---- /device/sound ---- */
 
-// {"available": bool, "playing": bool}
+// {"available": bool, "playing": bool, "mic": {"level_dbfs": n, "max_10s_dbfs": n} | null}
 static esp_err_t sound_get_handler(httpd_req_t *req)
 {
-    char body[64];
+    char body[160];
+    float level, max10;
+    int n = snprintf(body, sizeof(body), "{\"available\":%s,\"playing\":%s,\"mic\":",
+                     sound_available() ? "true" : "false", sound_playing() ? "true" : "false");
 
-    snprintf(body, sizeof(body), "{\"available\":%s,\"playing\":%s}", sound_available() ? "true" : "false",
-             sound_playing() ? "true" : "false");
+    if (sound_mic_level(&level, &max10)) {
+        snprintf(body + n, sizeof(body) - n, "{\"level_dbfs\":%.1f,\"max_10s_dbfs\":%.1f}}", level, max10);
+    } else {
+        snprintf(body + n, sizeof(body) - n, "null}");
+    }
     return send_json(req, body);
 }
 

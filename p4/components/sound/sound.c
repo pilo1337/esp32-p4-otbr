@@ -1,7 +1,8 @@
 // The speaker of the ESP32-P4-NANO, see sound.h. Pins from the NANO schematic (Waveshare, 2024-10-25): ES8311 on I2C
 // GPIO 7 (SDA) / 8 (SCL), address 0x18 (CE pulled low); I2S MCLK 13, SCLK 12, LRCK 10, DSDIN (the P4's data out) 9,
-// ASDOUT 11 (unused: no recording); NS4150B enable PA_CTRL on GPIO 53 (R74 10 k pull-down: off until driven).
-// The amplifier is on only while a melody plays (esp_codec_dev switches it with the codec's open and close).
+// ASDOUT 11 (the codec's ADC: the on-board microphone MIC1); NS4150B enable PA_CTRL on GPIO 53 (R74 10 k pull-down:
+// off until driven). The codec runs from boot in both directions: the microphone feeds a level meter (only the level
+// is kept, no audio leaves the board), and the amplifier is switched on only while a melody plays.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -14,6 +15,7 @@
 #include "sound.h"
 
 #if OTBR_SOUND_ES8311
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
 #include "esp_codec_dev.h"
@@ -30,17 +32,26 @@ static const char *TAG = "sound";
 #define PIN_I2S_SCLK 12
 #define PIN_I2S_LRCK 10
 #define PIN_I2S_DOUT 9
+#define PIN_I2S_DIN 11
 #define PIN_PA_CTRL 53
 
 #define SAMPLE_RATE 16000
 #define FRAMES 256      // stereo frames per write
 #define FADE_MS 4       // ramp at each note's start and end, against clicks
 #define GAP_MS 15       // silence at each note's end, so repeated notes stay apart
-#define AMPLITUDE 12000 // of 32767: headroom for the codec's volume
+#define AMPLITUDE 32000 // of 32767: the NANO's small speaker needs the full swing
+#define DRIVE 1.6f      // the sine is driven into soft clipping: louder on a small speaker, still round
 
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
-static esp_codec_dev_handle_t s_dev;
+static esp_codec_dev_handle_t s_dev;    // speaker
+static esp_codec_dev_handle_t s_mic;    // microphone
+static esp_err_t s_init_err = ESP_ERR_INVALID_STATE; // of sound_start()
+#define MIC_GAIN_DB 24.0f
+#define MIC_BLOCK 1600 // stereo frames: 100 ms
+static float s_level_db[10]; // the RMS of each of the last ten seconds, dBFS
+static atomic_int s_level_centi = -12000; // last second's RMS, hundredths of a dBFS
+static atomic_int s_max10_centi = -12000; // the loudest second of the last ten
 static rtttl_note_t *s_pending; // the next melody, owned by the task once taken
 static size_t s_pending_count;
 static int s_pending_volume;
@@ -65,11 +76,11 @@ static esp_err_t hw_init(void)
         ESP_LOGE(TAG, "I2C bus: %s", esp_err_to_name(err));
         return err;
     }
-    i2s_chan_handle_t tx;
+    i2s_chan_handle_t tx, rx;
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
 
     chan_cfg.auto_clear = true;
-    err = i2s_new_channel(&chan_cfg, &tx, NULL);
+    err = i2s_new_channel(&chan_cfg, &tx, &rx);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2S channel: %s", esp_err_to_name(err));
         return err;
@@ -82,15 +93,18 @@ static esp_err_t hw_init(void)
             .bclk = PIN_I2S_SCLK,
             .ws = PIN_I2S_LRCK,
             .dout = PIN_I2S_DOUT,
-            .din = I2S_GPIO_UNUSED,
+            .din = PIN_I2S_DIN,
         },
     };
     err = i2s_channel_init_std_mode(tx, &std_cfg);
+    if (err == ESP_OK) {
+        err = i2s_channel_init_std_mode(rx, &std_cfg);
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2S std mode: %s", esp_err_to_name(err));
         return err;
     }
-    audio_codec_i2s_cfg_t i2s_cfg = {.port = I2S_NUM_0, .tx_handle = tx};
+    audio_codec_i2s_cfg_t i2s_cfg = {.port = I2S_NUM_0, .tx_handle = tx, .rx_handle = rx};
     const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
     audio_codec_i2c_cfg_t i2c_cfg = {.port = I2C_NUM_0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = bus};
     const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
@@ -103,8 +117,9 @@ static esp_err_t hw_init(void)
     es8311_codec_cfg_t es_cfg = {
         .ctrl_if = ctrl_if,
         .gpio_if = gpio_if,
-        .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
-        .pa_pin = PIN_PA_CTRL,
+        .codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH,
+        .pa_pin = -1, // switched here: the codec stays open for the microphone
+        .no_dac_ref = true,
         .pa_reverted = false,
         .use_mclk = true,
         .hw_gain = {.pa_voltage = 5.0, .codec_dac_voltage = 3.3},
@@ -118,13 +133,26 @@ static esp_err_t hw_init(void)
     esp_codec_dev_cfg_t dev_cfg = {.dev_type = ESP_CODEC_DEV_TYPE_OUT, .codec_if = codec_if, .data_if = data_if};
 
     s_dev = esp_codec_dev_new(&dev_cfg);
-    if (!s_dev) {
+    dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
+    s_mic = esp_codec_dev_new(&dev_cfg);
+    if (!s_dev || !s_mic) {
         return ESP_FAIL;
     }
-    for (int i = 0; i < 256; i++) {
-        s_sine[i] = (int16_t)(AMPLITUDE * sinf(2.0f * (float)M_PI * (float)i / 256.0f));
+    esp_codec_dev_sample_info_t fs = {.sample_rate = SAMPLE_RATE, .channel = 2, .bits_per_sample = 16};
+
+    if (esp_codec_dev_open(s_dev, &fs) != ESP_CODEC_DEV_OK || esp_codec_dev_open(s_mic, &fs) != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "codec open failed");
+        return ESP_FAIL;
     }
-    ESP_LOGI(TAG, "speaker ready (ES8311, NS4150B)");
+    esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_DB);
+    const gpio_config_t pa = {.pin_bit_mask = 1ULL << PIN_PA_CTRL, .mode = GPIO_MODE_OUTPUT};
+
+    gpio_config(&pa);
+    gpio_set_level(PIN_PA_CTRL, 0);
+    for (int i = 0; i < 256; i++) {
+        s_sine[i] = (int16_t)(AMPLITUDE * tanhf(DRIVE * sinf(2.0f * (float)M_PI * (float)i / 256.0f)) / tanhf(DRIVE));
+    }
+    ESP_LOGI(TAG, "speaker and microphone ready (ES8311, NS4150B)");
     return ESP_OK;
 }
 
@@ -185,31 +213,97 @@ static void sound_task(void *arg)
             if (!notes) {
                 break;
             }
-            esp_codec_dev_sample_info_t fs = {.sample_rate = SAMPLE_RATE, .channel = 2, .bits_per_sample = 16};
-
             atomic_store(&s_playing, true);
-            if (esp_codec_dev_open(s_dev, &fs) == ESP_CODEC_DEV_OK) {
-                esp_codec_dev_set_out_vol(s_dev, volume);
-                bool ok = true;
+            esp_codec_dev_set_out_vol(s_dev, volume);
+            gpio_set_level(PIN_PA_CTRL, 1);
+            play_note(0, 20); // the amplifier settles
+            bool ok = true;
 
-                for (size_t i = 0; i < count && ok; i++) {
-                    ok = play_note(notes[i].freq_hz, notes[i].ms);
-                }
-                if (ok) {
-                    play_note(0, 60); // let the last note leave the DMA before the amplifier goes off
-                }
-                esp_codec_dev_close(s_dev);
-            } else {
-                ESP_LOGW(TAG, "codec open failed");
+            for (size_t i = 0; i < count && ok; i++) {
+                ok = play_note(notes[i].freq_hz, notes[i].ms);
             }
+            play_note(0, 60); // let the last note leave the DMA before the amplifier goes off
+            gpio_set_level(PIN_PA_CTRL, 0);
             free(notes);
             atomic_store(&s_playing, false);
         }
     }
 }
 
+// The microphone's level: 100 ms blocks of the left channel (the ADC), one RMS per second, the last ten kept.
+static void mic_task(void *arg)
+{
+    (void)arg;
+    static int16_t buf[MIC_BLOCK * 2];
+    double sum = 0;
+    uint32_t n = 0;
+    int idx = 0;
+
+    for (;;) {
+        if (esp_codec_dev_read(s_mic, buf, sizeof(buf)) != ESP_CODEC_DEV_OK) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        for (int i = 0; i < MIC_BLOCK; i++) {
+            const double v = buf[2 * i];
+
+            sum += v * v;
+        }
+        n += MIC_BLOCK;
+        if (n < SAMPLE_RATE) {
+            continue;
+        }
+        const double rms = sqrt(sum / n) / 32768.0;
+        const float db = rms > 1e-6 ? (float)(20.0 * log10(rms)) : -120.0f;
+
+        sum = 0;
+        n = 0;
+        s_level_db[idx] = db;
+        idx = (idx + 1) % 10;
+        float max = -120.0f;
+
+        for (int i = 0; i < 10; i++) {
+            if (s_level_db[i] > max) {
+                max = s_level_db[i];
+            }
+        }
+        atomic_store(&s_level_centi, (int)lroundf(db * 100));
+        atomic_store(&s_max10_centi, (int)lroundf(max * 100));
+    }
+}
+
+esp_err_t sound_start(void)
+{
+    for (int i = 0; i < 10; i++) {
+        s_level_db[i] = -120.0f;
+    }
+    s_lock = xSemaphoreCreateMutex();
+    if (!s_lock) {
+        return s_init_err = ESP_ERR_NO_MEM;
+    }
+    s_init_err = hw_init();
+    if (s_init_err != ESP_OK) {
+        return s_init_err;
+    }
+    if (xTaskCreate(sound_task, "sound", 4096, NULL, 3, &s_task) != pdPASS ||
+            xTaskCreate(mic_task, "mic", 4096, NULL, 2, NULL) != pdPASS) {
+        return s_init_err = ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
 bool sound_available(void)
 {
+    return s_init_err == ESP_OK;
+}
+
+bool sound_mic_level(float *level_dbfs, float *max_10s_dbfs)
+{
+    if (s_init_err != ESP_OK) {
+        return false;
+    }
+    *level_dbfs = atomic_load(&s_level_centi) / 100.0f;
+    *max_10s_dbfs = atomic_load(&s_max10_centi) / 100.0f;
     return true;
 }
 
@@ -232,25 +326,11 @@ esp_err_t sound_play(const char *rtttl, int volume)
     } else if (volume > 100) {
         volume = 100;
     }
-    if (!s_lock) {
-        s_lock = xSemaphoreCreateMutex();
-        if (!s_lock) {
-            free(notes);
-            return ESP_ERR_NO_MEM;
-        }
+    if (s_init_err != ESP_OK) {
+        free(notes);
+        return s_init_err == ESP_ERR_INVALID_STATE ? ESP_ERR_NOT_SUPPORTED : ESP_FAIL;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (!s_dev && hw_init() != ESP_OK) {
-        xSemaphoreGive(s_lock);
-        free(notes);
-        return ESP_FAIL;
-    }
-    if (!s_task && xTaskCreate(sound_task, "sound", 4096, NULL, 3, &s_task) != pdPASS) {
-        s_task = NULL;
-        xSemaphoreGive(s_lock);
-        free(notes);
-        return ESP_ERR_NO_MEM;
-    }
     free(s_pending); // a melody queued but not started yet
     s_pending = notes;
     s_pending_count = count;
@@ -263,7 +343,7 @@ esp_err_t sound_play(const char *rtttl, int volume)
 
 void sound_stop(void)
 {
-    if (!s_lock) {
+    if (s_init_err != ESP_OK) {
         return;
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -279,6 +359,18 @@ bool sound_playing(void)
 }
 
 #else // no speaker on this board
+
+esp_err_t sound_start(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+bool sound_mic_level(float *level_dbfs, float *max_10s_dbfs)
+{
+    (void)level_dbfs;
+    (void)max_10s_dbfs;
+    return false;
+}
 
 bool sound_available(void)
 {

@@ -29,6 +29,7 @@
 #include "reboot_gate.h"
 #include "routing.h"
 #include "storage.h"
+#include "sound.h"
 #include "supervisor.h"
 #include "usbip.h"
 #include "zigbee.h"
@@ -248,4 +249,9 @@ void app_main(void)
         ESP_LOGE(TAG, "console_start: %s", esp_err_to_name(err));
     }
     validity_start();
+    // The speaker and the microphone's level meter (ESP32-P4-NANO; elsewhere ESP_ERR_NOT_SUPPORTED).
+    err = sound_start();
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGE(TAG, "sound_start: %s", esp_err_to_name(err));
+    }
 }

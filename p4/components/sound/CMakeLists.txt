@@ -16,5 +16,5 @@ endif()
 
 idf_component_register(SRCS "rtttl.c" "sound_request.c" "sound.c"
                        INCLUDE_DIRS "include"
-                       PRIV_REQUIRES espressif__cjson espressif__esp_codec_dev esp_driver_i2c esp_driver_i2s freertos log)
+                       PRIV_REQUIRES espressif__cjson espressif__esp_codec_dev esp_driver_gpio esp_driver_i2c esp_driver_i2s freertos log)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE "OTBR_SOUND_ES8311=${_sound_es8311}")
